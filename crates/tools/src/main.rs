@@ -649,8 +649,33 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
             bundle = RenderBundle::build(&host, gpu_cfg)?;
         }
 
+        // Release a paused monitor's swapchain and rebuild it on resume, so a long pause
+        // actually returns VRAM instead of only skipping submissions.
+        for (idx, win) in host.windows().iter().enumerate() {
+            let name = &win.monitor().device_name;
+            let paused = events.pause_states.get(name).is_some_and(|r| r.is_paused());
+            if paused {
+                bundle.surfaces.remove(name);
+            } else if !bundle.surfaces.contains_key(name) {
+                // SAFETY: `bundle.surfaces` is always dropped before `host` drops its windows.
+                let surf =
+                    unsafe { GpuContext::create_surface_for_window(bundle.gpu.instance(), win) }
+                        .map_err(|e| e.to_string())?;
+                let ms = MonitorSurface::new(
+                    &bundle.gpu,
+                    &bundle.pipeline,
+                    surf,
+                    win.monitor().bounds.width(),
+                    win.monitor().bounds.height(),
+                    idx,
+                )
+                .map_err(|e| e.to_string())?;
+                bundle.surfaces.insert(name.clone(), ms);
+            }
+        }
+
         if events.all_monitors_paused() {
-            // Zero GPU submission and kernel-level sleep when every monitor is paused.
+            // Every surface is released above; sleep without touching the GPU at all.
             host.wait_for_events(250);
             continue;
         }
