@@ -37,7 +37,8 @@ use crate::texture::GpuTexture;
 use crate::timeline::{TimelineMode, TimelineTrack};
 use crate::video_tex::VideoTexturePlayer;
 use crate::we_shader::{
-    ReflectedUniform, TranslatedShader, extract_sampler_annotations, translate_we_shader_pair,
+    ReflectedUniform, TranslatedShader, extract_sampler_annotations, shader_module_label,
+    translate_we_shader_pair,
 };
 
 /// Internal off-screen render target format for ping-pong and FBO passes.
@@ -9565,11 +9566,11 @@ fn build_compiled_pass(
     }
 
     let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(&format!("vs-{label}")),
+        label: Some(&shader_module_label("vs", label)),
         source: wgpu::ShaderSource::Wgsl(vs_meta.wgsl.clone().into()),
     });
     let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some(&format!("fs-{label}")),
+        label: Some(&shader_module_label("fs", label)),
         source: wgpu::ShaderSource::Wgsl(fs_meta.wgsl.clone().into()),
     });
 

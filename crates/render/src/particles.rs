@@ -22,7 +22,7 @@ use crate::assets::SceneAssetSource;
 use crate::context::GpuContext;
 use crate::texture::{GpuTexture, normalize_texture_cache_key};
 use crate::timeline::TimelineTrack;
-use crate::we_shader::{ReflectedUniform, translate_we_shader_pair};
+use crate::we_shader::{ReflectedUniform, shader_module_label, translate_we_shader_pair};
 
 /// Instanced WGSL shader rendering rotated `sprite` billboards and velocity-stretched `spritetrail` quads.
 const PARTICLE_WGSL: &str = r#"
@@ -546,11 +546,11 @@ impl ParticleCustomShader {
 
         let device = gpu.device();
         let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&format!("we-particle-custom-vs-{name}")),
+            label: Some(&shader_module_label("we-particle-custom-vs", name)),
             source: wgpu::ShaderSource::Wgsl(vs_meta.wgsl.into()),
         });
         let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&format!("we-particle-custom-fs-{name}")),
+            label: Some(&shader_module_label("we-particle-custom-fs", name)),
             source: wgpu::ShaderSource::Wgsl(fs_meta.wgsl.into()),
         });
 

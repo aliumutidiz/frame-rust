@@ -17,6 +17,16 @@ use serde::{Deserialize, Serialize};
 /// Bump whenever `we_shader.rs` translation/reflection semantics change so stale disk entries invalidate.
 const SHADER_CACHE_VERSION: &str = "v3";
 
+/// wgpu passes the module label to DXC as a source filename. Non-ASCII names
+/// can fail to compile, so escape them here and keep the original scene names.
+pub(crate) fn shader_module_label(prefix: &str, name: &str) -> String {
+    if name.is_ascii() {
+        format!("{prefix}-{name}")
+    } else {
+        format!("{prefix}-{}", name.escape_default())
+    }
+}
+
 /// Shader pipeline stage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WeShaderStage {
@@ -3103,6 +3113,25 @@ fn patch_wgsl_uniform_scalar_arrays(wgsl: &str, uniforms: &[ReflectedUniform]) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn shader_module_labels_keep_ascii_names() {
+        assert_eq!(
+            shader_module_label("vs", "eff-sky-effects/depthparallax"),
+            "vs-eff-sky-effects/depthparallax"
+        );
+    }
+
+    #[test]
+    fn shader_module_labels_escape_unicode_for_dxc() {
+        assert_eq!(
+            shader_module_label("fs", "eff-心-effects/depthparallax"),
+            r"fs-eff-\u{5fc3}-effects/depthparallax"
+        );
+        for name in ["さくら", "하늘", "🌙"] {
+            assert!(shader_module_label("we-particle-custom-vs", name).is_ascii());
+        }
+    }
 
     #[test]
     fn translates_typical_we_vertex_and_fragment_shader_to_valid_wgsl() {
