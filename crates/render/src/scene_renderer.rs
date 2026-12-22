@@ -1214,6 +1214,7 @@ impl RenderTargetPool {
     }
 }
 
+#[derive(Clone)]
 struct SpriteSheetAnim {
     frames: Vec<frame_pkg::TexSpriteFrame>,
     total_duration: f32,
@@ -1222,6 +1223,86 @@ struct SpriteSheetAnim {
     frame_override: Cell<Option<usize>>,
     /// Keep all atlas page GPU textures alive for per-page bind groups.
     _page_textures: Vec<Arc<GpuTexture>>,
+}
+
+/// Cache immutable atlas pages for the lifetime of a scene load. Every layer receives
+/// a fresh animation state; only the underlying GPU textures are shared.
+type SpriteSheetCache = HashMap<String, SpriteSheetAnim>;
+
+fn load_spritesheet(
+    gpu: &GpuContext,
+    assets: &SceneAssetSource,
+    tex_ref: &str,
+    cache: &mut SpriteSheetCache,
+    stats: &mut LoadStats,
+) -> Option<SpriteSheetAnim> {
+    if let Some(resolved) = assets.resolve_texture_path(tex_ref) {
+        let key = crate::texture::normalize_texture_cache_key(&resolved);
+        if let Some(cached) = cache.get(&key) {
+            return Some(cached.clone());
+        }
+    }
+
+    let (resolved, bytes) = assets.read_texture_bytes(tex_ref)?;
+    let key = crate::texture::normalize_texture_cache_key(&resolved);
+    if let Some(cached) = cache.get(&key) {
+        return Some(cached.clone());
+    }
+    let parsed = TexFile::from_bytes(&bytes).ok()?;
+    let sheet = parsed.spritesheet.as_ref()?;
+    if sheet.frames.is_empty() {
+        return None;
+    }
+    let max_page = sheet
+        .frames
+        .iter()
+        .map(|f| f.image_id as usize)
+        .max()
+        .unwrap_or(0)
+        .min(parsed.images.len().saturating_sub(1));
+    let mut pages = Vec::with_capacity(max_page + 1);
+    let mut page_sizes = Vec::with_capacity(max_page + 1);
+    for p in 0..=max_page {
+        if let Ok(tex) =
+            GpuTexture::from_tex_image_capped(gpu, &parsed, p, &format!("{resolved}#page{p}"), None)
+        {
+            if tex.is_bc_compressed {
+                stats.bc_textures += 1;
+            } else {
+                stats.uncompressed_textures += 1;
+            }
+            page_sizes.push(tex.texture_size);
+            pages.push(Arc::new(tex));
+        }
+    }
+    if pages.is_empty() {
+        return None;
+    }
+    let total_duration: f32 = sheet
+        .frames
+        .iter()
+        .map(|f| {
+            if f.frame_time > 1e-4 {
+                f.frame_time
+            } else {
+                1.0 / 30.0
+            }
+        })
+        .sum();
+    let complete = pages.len() == max_page + 1;
+    let anim = SpriteSheetAnim {
+        frames: sheet.frames.clone(),
+        total_duration: total_duration.max(1.0 / 30.0),
+        page_sizes,
+        frame_override: Cell::new(None),
+        _page_textures: pages,
+    };
+    // Preserve the existing partial-load fallback for malformed assets, but never reuse
+    // a partial atlas for another layer.
+    if complete {
+        cache.insert(key, anim.clone());
+    }
+    Some(anim)
 }
 
 impl SpriteSheetAnim {
@@ -2306,6 +2387,7 @@ impl SceneRenderer {
             "we-fallback-transparent",
         ));
         let mut tex_cache: HashMap<String, Arc<GpuTexture>> = HashMap::new();
+        let mut spritesheet_cache = SpriteSheetCache::new();
         let mut stats = LoadStats {
             max_video_tex_dim,
             ..LoadStats::default()
@@ -3324,65 +3406,21 @@ impl SceneRenderer {
                 if let Some(tex_ref) = tex_slot {
                     if slot_idx == 0
                         && !is_compose
-                        && let Some((resolved, bytes)) = assets.read_texture_bytes(tex_ref)
-                        && let Ok(parsed_tex) = TexFile::from_bytes(&bytes)
-                        && let Some(sheet) = parsed_tex.spritesheet.as_ref()
-                        && !sheet.frames.is_empty()
+                        && let Some(anim) = load_spritesheet(
+                            gpu,
+                            assets,
+                            tex_ref,
+                            &mut spritesheet_cache,
+                            &mut stats,
+                        )
                     {
-                        let max_page = sheet
-                            .frames
-                            .iter()
-                            .map(|f| f.image_id as usize)
-                            .max()
-                            .unwrap_or(0)
-                            .min(parsed_tex.images.len().saturating_sub(1));
-                        let mut pages = Vec::with_capacity(max_page + 1);
-                        let mut page_sizes = Vec::with_capacity(max_page + 1);
-                        for p in 0..=max_page {
-                            if let Ok(ptex) = GpuTexture::from_tex_image_capped(
-                                gpu,
-                                &parsed_tex,
-                                p,
-                                &format!("{resolved}#page{p}"),
-                                None,
-                            ) {
-                                if p == 0 {
-                                    if ptex.is_bc_compressed {
-                                        stats.bc_textures += 1;
-                                    } else {
-                                        stats.uncompressed_textures += 1;
-                                    }
-                                }
-                                page_sizes.push(ptex.texture_size);
-                                pages.push(Arc::new(ptex));
-                            }
-                        }
-                        if let Some(first_page) = pages.first() {
-                            base_textures.push(Arc::clone(first_page));
-                            let total_duration: f32 = sheet
-                                .frames
-                                .iter()
-                                .map(|f| {
-                                    if f.frame_time > 1e-4 {
-                                        f.frame_time
-                                    } else {
-                                        1.0 / 30.0
-                                    }
-                                })
-                                .sum();
-                            mat_pass
-                                .combos
-                                .insert("SPRITESHEET".to_string(), Value::from(1));
-                            spritesheet_pages = pages.clone();
-                            spritesheet_anim = Some(SpriteSheetAnim {
-                                frames: sheet.frames.clone(),
-                                total_duration: total_duration.max(1.0 / 30.0),
-                                page_sizes,
-                                frame_override: Cell::new(None),
-                                _page_textures: pages,
-                            });
-                            continue;
-                        }
+                        base_textures.push(Arc::clone(&anim._page_textures[0]));
+                        mat_pass
+                            .combos
+                            .insert("SPRITESHEET".to_string(), Value::from(1));
+                        spritesheet_pages = anim._page_textures.clone();
+                        spritesheet_anim = Some(anim);
+                        continue;
                     }
                     base_textures.push(load_or_cache_texture(
                         gpu,
@@ -4363,6 +4401,7 @@ impl SceneRenderer {
                 has_depth,
                 max_uncompressed_tex_dim,
                 &mut tex_cache,
+                &mut spritesheet_cache,
                 &fallback_white,
                 &fallback_particle,
                 &mut stats,
@@ -7857,6 +7896,7 @@ fn load_dynamic_asset_template(
     has_depth: bool,
     max_uncompressed_tex_dim: Option<u32>,
     tex_cache: &mut HashMap<String, Arc<GpuTexture>>,
+    spritesheet_cache: &mut SpriteSheetCache,
     fallback_white: &Arc<GpuTexture>,
     fallback_particle: &Arc<GpuTexture>,
     stats: &mut LoadStats,
@@ -7913,64 +7953,16 @@ fn load_dynamic_asset_template(
     for (slot_idx, tex_slot) in mat_pass.textures.iter().enumerate() {
         if let Some(tex_ref) = tex_slot {
             if slot_idx == 0
-                && let Some((resolved, bytes)) = assets.read_texture_bytes(tex_ref)
-                && let Ok(parsed_tex) = TexFile::from_bytes(&bytes)
-                && let Some(sheet) = parsed_tex.spritesheet.as_ref()
-                && !sheet.frames.is_empty()
+                && let Some(anim) = load_spritesheet(gpu, assets, tex_ref, spritesheet_cache, stats)
             {
-                let max_page = sheet
-                    .frames
-                    .iter()
-                    .map(|f| f.image_id as usize)
-                    .max()
-                    .unwrap_or(0)
-                    .min(parsed_tex.images.len().saturating_sub(1));
-                let mut pages = Vec::with_capacity(max_page + 1);
-                let mut page_sizes = Vec::with_capacity(max_page + 1);
-                for p in 0..=max_page {
-                    if let Ok(ptex) = GpuTexture::from_tex_image_capped(
-                        gpu,
-                        &parsed_tex,
-                        p,
-                        &format!("{resolved}#p{p}"),
-                        max_uncompressed_tex_dim,
-                    ) {
-                        if ptex.is_bc_compressed {
-                            stats.bc_textures += 1;
-                        } else {
-                            stats.uncompressed_textures += 1;
-                        }
-                        page_sizes.push(ptex.texture_size);
-                        pages.push(Arc::new(ptex));
-                    }
-                }
-                if !pages.is_empty() {
-                    let total_duration: f32 = sheet
-                        .frames
-                        .iter()
-                        .map(|f| {
-                            if f.frame_time > 1e-4 {
-                                f.frame_time
-                            } else {
-                                1.0 / 30.0
-                            }
-                        })
-                        .sum();
-                    base_textures.push(Arc::clone(&pages[0]));
-                    spritesheet_pages = pages.clone();
-                    spritesheet_anim = Some(SpriteSheetAnim {
-                        frames: sheet.frames.clone(),
-                        total_duration,
-                        page_sizes,
-                        frame_override: Cell::new(None),
-                        _page_textures: pages,
-                    });
-                    mat_pass
-                        .combos
-                        .entry("SPRITESHEET".to_string())
-                        .or_insert_with(|| Value::from(1));
-                    continue;
-                }
+                base_textures.push(Arc::clone(&anim._page_textures[0]));
+                spritesheet_pages = anim._page_textures.clone();
+                spritesheet_anim = Some(anim);
+                mat_pass
+                    .combos
+                    .entry("SPRITESHEET".to_string())
+                    .or_insert_with(|| Value::from(1));
+                continue;
             }
             base_textures.push(load_or_cache_texture(
                 gpu,
@@ -13084,6 +13076,126 @@ void main() {
         let pkg = PkgArchive::from_bytes(build_synthetic_pkg("PKGV0002", files)).expect("pkg");
         let assets = SceneAssetSource::from_parts(Some(pkg), None, None);
         SceneRenderer::load_offscreen(gpu, &assets).expect("load scene")
+    }
+
+    #[test]
+    fn repeated_spritesheet_layers_share_gpu_pages_but_not_frame_state() {
+        let gpu = headless_gpu();
+        let mut atlas =
+            build_synthetic_tex_v3(0, 0, 4, 4, 4, 4, -1, false, &[0, 200, 0, 255].repeat(16));
+        // TEXB0003 stores image count and encoding followed by each image's mip table.
+        let images_offset = atlas.windows(9).position(|b| b == b"TEXB0003\0").unwrap() + 9;
+        let mut second_page = atlas[images_offset + 8..].to_vec();
+        let pixel_len = 4 * 4 * 4;
+        let pixel_start = second_page.len() - pixel_len;
+        second_page[pixel_start..].copy_from_slice(&[200, 0, 0, 255].repeat(16));
+        atlas[images_offset..images_offset + 4].copy_from_slice(&2u32.to_le_bytes());
+        atlas.extend_from_slice(&second_page);
+        atlas.extend_from_slice(b"TEXS0001\0");
+        atlas.extend_from_slice(&2u32.to_le_bytes());
+        for image_id in 0..2u32 {
+            atlas.extend_from_slice(&image_id.to_le_bytes());
+            atlas.extend_from_slice(&0.5f32.to_le_bytes());
+            for v in [0i32, 0, 4, 0, 0, 4] {
+                atlas.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+        let scene = br#"{
+            "general":{"orthogonalprojection":{"width":64,"height":64},"clearcolor":"0 0 0"},
+            "objects":[
+                {"id":1,"name":"Left","image":"models/a.json","origin":"16 32 0","size":"32 64"},
+                {"id":2,"name":"Right","image":"models/b.json","origin":"48 32 0","size":"32 64"}
+            ]
+        }"#;
+        let files: &[(&str, &[u8])] = &[
+            ("scene.json", scene),
+            ("models/a.json", br#"{"material":"materials/a.json"}"#),
+            ("models/b.json", br#"{"material":"materials/b.json"}"#),
+            (
+                "materials/a.json",
+                br#"{"passes":[{"shader":"fallback_test","textures":["atlas"]}]}"#,
+            ),
+            (
+                "materials/b.json",
+                br#"{"passes":[{"shader":"fallback_test","textures":["atlas.tex"]}]}"#,
+            ),
+            ("materials/atlas.tex", &atlas),
+            ("materials/other.tex", &atlas),
+        ];
+        let renderer = load_test_scene(&gpu, files);
+        let sheets: Vec<_> = renderer
+            .nodes
+            .iter()
+            .filter_map(|node| {
+                if let SceneNode::Image(layer) = node {
+                    layer.spritesheet.as_ref()
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(sheets.len(), 2);
+        assert_eq!(sheets[0]._page_textures.len(), 2);
+        assert_eq!(sheets[1]._page_textures.len(), 2);
+        for (left, right) in sheets[0]
+            ._page_textures
+            .iter()
+            .zip(&sheets[1]._page_textures)
+        {
+            assert!(
+                Arc::ptr_eq(left, right),
+                "same resolved atlas page uploaded twice"
+            );
+        }
+        sheets[0].frame_override.set(Some(1));
+        assert_eq!(sheets[0].evaluate(0.0).2, 1);
+        assert_eq!(sheets[1].evaluate(0.0).2, 0);
+        let pixels = renderer.render_to_rgba(&gpu, 64, 64, 0.0, None).unwrap();
+        assert!(is_near(color_at(&pixels, 16, 32), [200, 0, 0]));
+        assert!(is_near(color_at(&pixels, 48, 32), [0, 200, 0]));
+
+        // Dynamic templates use the very same per-scene atlas cache, without aliasing
+        // textures at different resolved paths.
+        let pkg = PkgArchive::from_bytes(build_synthetic_pkg("PKGV0002", files)).unwrap();
+        let assets = SceneAssetSource::from_parts(Some(pkg), None, None);
+        let mut cache = SpriteSheetCache::new();
+        let mut stats = LoadStats::default();
+        let original = load_spritesheet(&gpu, &assets, "atlas", &mut cache, &mut stats).unwrap();
+        let other = load_spritesheet(&gpu, &assets, "other", &mut cache, &mut stats).unwrap();
+        assert!(!Arc::ptr_eq(
+            &original._page_textures[0],
+            &other._page_textures[0]
+        ));
+        let fallback = Arc::new(GpuTexture::solid_rgba(&gpu, [255; 4], "test-fallback"));
+        let template = load_dynamic_asset_template(
+            &gpu,
+            &assets,
+            "models/b.json",
+            &BTreeMap::new(),
+            64,
+            64,
+            50.0,
+            wgpu::TextureFormat::Rgba8Unorm,
+            false,
+            None,
+            &mut HashMap::new(),
+            &mut cache,
+            &fallback,
+            &fallback,
+            &mut stats,
+        )
+        .unwrap();
+        let DynamicAssetTemplate::Image(template) = template else {
+            panic!("expected dynamic image template")
+        };
+        let sheet = template.spritesheet.as_ref().unwrap();
+        assert!(Arc::ptr_eq(
+            &sheet._page_textures[1],
+            &original._page_textures[1]
+        ));
+        assert_eq!(stats.uncompressed_textures, 4);
+        assert!(load_spritesheet(&gpu, &assets, "missing", &mut cache, &mut stats).is_none());
+        assert_eq!(cache.len(), 2);
     }
 
     #[test]
