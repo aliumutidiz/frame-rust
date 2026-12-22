@@ -10,7 +10,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, FindWindowExW, FindWindowW, GW_HWNDPREV, GWL_EXSTYLE, GWL_STYLE, GetClassNameW,
-    GetWindow, GetWindowLongPtrW, GetWindowRect, LWA_ALPHA, SMTO_NORMAL, SWP_HIDEWINDOW,
+    GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindow, LWA_ALPHA, SMTO_NORMAL, SWP_HIDEWINDOW,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW, SendMessageTimeoutW,
     SetLayeredWindowAttributes, SetParent, SetWindowLongPtrW, SetWindowPos, WS_CAPTION, WS_CHILD,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
@@ -39,6 +39,8 @@ pub enum EmbeddingMode {
     /// Fallback when `Progman` has a child `WorkerW` but `SHELLDLL_DefView` is missing
     /// (e.g., hidden desktop icons on some 24H2 builds).
     ProgmanChildWorkerWFallback,
+    /// Not on the desktop: parented to a window supplied by the caller (screen saver).
+    HostWindowChild,
 }
 
 /// Snapshot of the live Windows desktop window hierarchy for diagnostics and strategy selection.
@@ -313,6 +315,31 @@ pub fn probe_and_prepare_desktop() -> Result<DesktopEmbedTarget> {
     }
 
     Err(DesktopHostError::DesktopTargetNotFound)
+}
+
+/// Builds a target that parents wallpaper windows into an existing window instead of the desktop.
+pub fn host_window_target(parent_hwnd: HWND) -> Result<DesktopEmbedTarget> {
+    // SAFETY: `IsWindow` accepts any handle value and only reports whether it is a live window.
+    if !unsafe { IsWindow(Some(parent_hwnd)) }.as_bool() {
+        return Err(DesktopHostError::InvalidWindowHandle(
+            "host window does not exist",
+        ));
+    }
+    Ok(DesktopEmbedTarget {
+        mode: EmbeddingMode::HostWindowChild,
+        parent_hwnd,
+        insert_after_hwnd: None,
+        snapshot: DesktopHierarchySnapshot {
+            progman: 0,
+            progman_ex_style: 0,
+            progman_has_no_redirection_bitmap: false,
+            progman_child_defview: None,
+            progman_child_workerw: None,
+            top_level_defview_owner: None,
+            classic_sibling_workerw: None,
+            progman_rect: None,
+        },
+    })
 }
 
 /// Parents `child_hwnd` into the resolved desktop target, applies appropriate child and

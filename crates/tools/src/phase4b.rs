@@ -505,6 +505,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
         target_monitor: parse_str_flag(args, "--monitor").map(str::to_string),
         start_hidden: ready_event.is_some(),
         span_all_monitors: span_all,
+        host_window: crate::parse_host_window(args),
     };
     let mut host = DesktopHost::new(host_cfg).map_err(|e| e.to_string())?;
     let dx12_presentation = resolve_dx12_presentation(presentation_flag, host.embed_target().mode)?;
@@ -1075,7 +1076,8 @@ pub(crate) fn resolve_dx12_presentation(
                         Ok(Dx12PresentationMode::DirectCompositionVisual)
                     }
                     frame_desktop_host::EmbeddingMode::ClassicWorkerWSibling
-                    | frame_desktop_host::EmbeddingMode::ProgmanChildWorkerWFallback => {
+                    | frame_desktop_host::EmbeddingMode::ProgmanChildWorkerWFallback
+                    | frame_desktop_host::EmbeddingMode::HostWindowChild => {
                         Ok(Dx12PresentationMode::HwndSwapchain)
                     }
                 }

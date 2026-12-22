@@ -484,7 +484,9 @@ fn try_add_wallpaper_dir(
     }
 }
 
-fn resolve_preview_path(dir: &Path, explicit_preview: Option<&str>) -> Option<PathBuf> {
+/// Finds a wallpaper folder's preview image: the one named in `project.json`, or a `preview.*` file.
+#[must_use]
+pub fn resolve_preview_path(dir: &Path, explicit_preview: Option<&str>) -> Option<PathBuf> {
     if let Some(rel) = explicit_preview {
         let trimmed = rel.trim();
         if !trimmed.is_empty() && !trimmed.contains("..") {

@@ -202,6 +202,7 @@ pub(crate) fn cmd_run_stream(args: &[String]) -> Result<(), String> {
         target_monitor,
         start_hidden: ready_event.is_some(),
         span_all_monitors: span_all,
+        host_window: crate::parse_host_window(flag_args),
     })
     .map_err(|e| e.to_string())?;
 

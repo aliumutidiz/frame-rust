@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use frame_desktop_host::HostWindow;
 use frame_scene::{AppSettings, StreamTelemetry};
 use serde::Serialize;
 
@@ -163,6 +164,9 @@ impl Drop for OwnedJobObject {
 /// Manages one or more isolated background wallpaper worker processes (all-displays or per-monitor).
 pub struct WallpaperSupervisor {
     worker_exe: PathBuf,
+    host_window: Option<HostWindow>,
+    /// Ready events of workers drawing in `host_window`.
+    host_ready: Vec<OwnedNamedEvent>,
     job: Option<OwnedJobObject>,
     workers: BTreeMap<String, WorkerSlot>,
     retiring: Vec<RetiringWorker>,
@@ -181,6 +185,8 @@ impl WallpaperSupervisor {
         let job = OwnedJobObject::new_kill_on_close().ok();
         Self {
             worker_exe,
+            host_window: None,
+            host_ready: Vec::new(),
             job,
             workers: BTreeMap::new(),
             retiring: Vec::new(),
@@ -190,6 +196,20 @@ impl WallpaperSupervisor {
             last_error: None,
             static_syncer: StaticWallpaperSyncer::new(),
         }
+    }
+
+    /// Creates a supervisor whose workers draw inside `host` instead of on the desktop.
+    #[must_use]
+    pub fn for_host_window(host: HostWindow) -> Self {
+        let mut supervisor = Self::new();
+        supervisor.host_window = Some(host);
+        supervisor
+    }
+
+    /// Returns `true` once every worker started in a host window reported that it is drawing.
+    #[must_use]
+    pub fn host_wallpapers_ready(&self) -> bool {
+        self.host_ready.iter().all(OwnedNamedEvent::is_signaled)
     }
 
     /// Returns the resolved path of the background worker executable.
@@ -252,8 +272,8 @@ impl WallpaperSupervisor {
         }
         self.completed_network_bytes = self.completed_network_bytes.saturating_add(flushed_bytes);
 
-        // Only attach an overlap ready-event when there is at least one previous worker to retire.
-        let (event_name, ready_event) = if old_children.is_empty() {
+        // Only attach a ready-event when there is a previous worker to retire or a loading screen.
+        let (event_name, ready_event) = if old_children.is_empty() && self.host_window.is_none() {
             (None, None)
         } else {
             let seq = self.next_event_seq;
@@ -291,6 +311,8 @@ impl WallpaperSupervisor {
                     started_at: now,
                 });
             }
+        } else if let Some(ready) = ready_event {
+            self.host_ready.push(ready);
         }
 
         let sync_key = key.clone();
@@ -305,7 +327,10 @@ impl WallpaperSupervisor {
                 telemetry,
             },
         );
-        if settings.sync_windows_wallpaper || settings.sync_windows_lockscreen {
+        // The screen saver must not replace the user's desktop or lock screen picture.
+        if self.host_window.is_none()
+            && (settings.sync_windows_wallpaper || settings.sync_windows_lockscreen)
+        {
             let update_lockscreen = sync_key == "default"
                 || self.workers.len() == 1
                 || is_primary_monitor_key(&sync_key);
@@ -739,6 +764,15 @@ impl WallpaperSupervisor {
             cmd.arg("--monitor").arg(monitor_key);
         } else if settings.display_mode.eq_ignore_ascii_case("span") {
             cmd.arg("--span");
+        }
+        if let Some(host) = self.host_window {
+            // The host window covers the screen itself, so pause rules must not apply.
+            cmd.arg("--host-window")
+                .arg(host.hwnd.to_string())
+                .arg("--no-pause");
+            if host.fit {
+                cmd.arg("--fit-host");
+            }
         }
         if let Some(ev_name) = ready_event_name {
             cmd.arg("--ready-event").arg(ev_name);

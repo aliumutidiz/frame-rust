@@ -288,6 +288,28 @@
               </div>
             </div>
 
+            <div class="insp-card" id="screensaver-card">
+              <div class="saver-row">
+                <div class="prop-label-col">
+                  <div class="prop-label" data-i18n="inspector.screensaver">Screen Saver</div>
+                  <div class="prop-sub" id="screensaver-status"></div>
+                </div>
+                <button class="win-btn btn-sm" id="btn-preview-screensaver" data-i18n="inspector.screensaverPreview">Preview</button>
+              </div>
+              <div class="action-buttons">
+                <button class="win-btn-accent" id="btn-set-screensaver">Set as Screen Saver</button>
+                <button class="win-btn" id="btn-screensaver-off" data-i18n="inspector.screensaverTurnOff">Turn Off</button>
+              </div>
+              <div class="saver-row">
+                <label for="screensaver-minutes" data-i18n="inspector.screensaverWait">Start after (minutes)</label>
+                <input type="number" id="screensaver-minutes" class="win-input num-input" min="1" max="999" value="10" />
+              </div>
+              <div class="saver-row">
+                <label for="screensaver-muted" data-i18n="inspector.screensaverMute">Mute screen saver</label>
+                <label class="win-toggle"><input type="checkbox" id="screensaver-muted" checked /><span class="win-toggle-track"></span></label>
+              </div>
+            </div>
+
             <div class="we-assets-warn" id="wp-we-assets-warn" hidden>
               <div class="we-assets-warn-text">
                 <strong data-i18n="inspector.weAssetsMissingTitle">Wallpaper Engine assets not found.</strong> <span data-i18n="inspector.weAssetsMissingBody">Stock Scene effects and particle textures will use simplified fallbacks.</span>

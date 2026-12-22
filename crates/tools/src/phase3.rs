@@ -119,6 +119,7 @@ pub fn cmd_run_web(args: &[String]) -> Result<(), String> {
         target_monitor: parse_str_flag(flag_args, "--monitor").map(str::to_string),
         start_hidden: ready_event.is_some(),
         span_all_monitors: span_all,
+        host_window: crate::parse_host_window(flag_args),
     })
     .map_err(|e| e.to_string())?;
 

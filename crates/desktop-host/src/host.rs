@@ -7,23 +7,27 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::RegisterPowerSettingNotification;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
 };
+use windows::Win32::UI::HiDpi::{GetWindowDpiAwarenessContext, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DEVICE_NOTIFY_WINDOW_HANDLE, DefWindowProcW, DispatchMessageW, GWLP_USERDATA,
-    GetWindowLongPtrW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx, PM_REMOVE,
-    PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW, SetWindowLongPtrW,
-    TranslateMessage, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_INPUT, WM_POWERBROADCAST, WM_QUIT,
-    WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_OVERLAPPED,
-    WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
+    GetClientRect, GetWindowLongPtrW, MSG, MWMO_INPUTAVAILABLE, MsgWaitForMultipleObjectsEx,
+    PM_REMOVE, PeekMessageW, QS_ALLINPUT, RegisterClassW, RegisterWindowMessageW,
+    SetWindowLongPtrW, TranslateMessage, WM_DISPLAYCHANGE, WM_DPICHANGED, WM_INPUT,
+    WM_POWERBROADCAST, WM_QUIT, WM_WTSSESSION_CHANGE, WNDCLASSW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_OVERLAPPED, WTS_SESSION_LOCK, WTS_SESSION_UNLOCK,
 };
 use windows::core::{GUID, PCWSTR};
 
-use crate::embed::{DesktopEmbedTarget, probe_and_prepare_desktop, refresh_desktop_surface};
+use crate::embed::{
+    DesktopEmbedTarget, host_window_target, probe_and_prepare_desktop, refresh_desktop_surface,
+};
 use crate::error::{DesktopHostError, Result, last_win32_err, win32_err};
 use crate::input::{CursorSnapshot, decode_raw_mouse_buttons, register_raw_mouse_input};
 use crate::monitor::{
@@ -96,6 +100,16 @@ impl DesktopHost {
     /// spawns one embedded window per monitor, and registers shell/power/input observers.
     pub fn new(config: DesktopHostConfig) -> Result<Self> {
         let _ = enable_per_monitor_dpi_awareness();
+        if let Some(host) = config.host_window {
+            // Windows rejects `SetParent` between different DPI modes, and the screen saver dialog
+            // picks its own, so create our windows in whichever mode the host window uses.
+            // SAFETY: An invalid handle yields a null context, which leaves the thread unchanged.
+            unsafe {
+                SetThreadDpiAwarenessContext(GetWindowDpiAwarenessContext(HWND(
+                    host.hwnd as *mut _,
+                )));
+            }
+        }
 
         let (synthetic_host, target, monitors) = if config.synthetic_host {
             let bounds = PixelRect::new(0, 0, 1280, 720);
@@ -112,9 +126,14 @@ impl DesktopHost {
             };
             (Some(synth), target, vec![mon])
         } else {
-            let target = probe_and_prepare_desktop()?;
+            let target = match config.host_window {
+                Some(host) => host_window_target(HWND(host.hwnd as *mut _))?,
+                None => probe_and_prepare_desktop()?,
+            };
             let mut monitors = enumerate_monitors()?;
-            if let Some(ref only_dev) = config.target_monitor {
+            if config.host_window.is_some_and(|h| h.fit) {
+                monitors = vec![monitor_filling_window(target.parent_hwnd, &monitors)?];
+            } else if let Some(ref only_dev) = config.target_monitor {
                 monitors.retain(|m| m.device_name.eq_ignore_ascii_case(only_dev));
                 if monitors.is_empty() {
                     return Err(DesktopHostError::NoMonitorsFound);
@@ -296,6 +315,7 @@ impl DesktopHost {
         };
 
         if !self.config.synthetic_host
+            && self.config.host_window.is_none()
             && self.flags.explorer_restarted.swap(false, Ordering::AcqRel)
         {
             tracing::info!("Explorer restart detected (TaskbarCreated); re-embedding monitors");
@@ -312,7 +332,10 @@ impl DesktopHost {
             }
         }
 
-        if !self.config.synthetic_host && self.flags.display_changed.swap(false, Ordering::AcqRel) {
+        if !self.config.synthetic_host
+            && self.config.host_window.is_none_or(|h| !h.fit)
+            && self.flags.display_changed.swap(false, Ordering::AcqRel)
+        {
             out.topology_diff = self.reconcile_monitors()?;
         }
 
@@ -449,6 +472,40 @@ impl Drop for DesktopHost {
     }
 }
 
+/// Describes `hwnd`'s client area as a single monitor so one wallpaper fills it.
+fn monitor_filling_window(hwnd: HWND, monitors: &[MonitorInfo]) -> Result<MonitorInfo> {
+    let base = monitors
+        .iter()
+        .find(|m| m.is_primary)
+        .or_else(|| monitors.first())
+        .ok_or(DesktopHostError::NoMonitorsFound)?;
+    let mut client = RECT::default();
+    let mut origin = POINT::default();
+    // SAFETY: `hwnd` was validated by `host_window_target`; both out-pointers are writable.
+    unsafe {
+        GetClientRect(hwnd, &mut client).map_err(|e| win32_err("GetClientRect", e))?;
+        let _ = ClientToScreen(hwnd, &mut origin);
+    }
+    if client.right <= 0 || client.bottom <= 0 {
+        return Err(DesktopHostError::InvalidWindowHandle(
+            "host window is empty",
+        ));
+    }
+    let bounds = PixelRect::new(
+        origin.x,
+        origin.y,
+        origin.x + client.right,
+        origin.y + client.bottom,
+    );
+    Ok(MonitorInfo {
+        device_name: "HOST_WINDOW".to_string(),
+        bounds,
+        work_area: bounds,
+        is_primary: true,
+        ..base.clone()
+    })
+}
+
 fn create_observer_window(flags: &ObserverFlags) -> Result<(OwnedHwnd, WindowClassGuard)> {
     // SAFETY: Passing `None` retrieves the current module handle.
     let hmodule =
@@ -579,5 +636,38 @@ mod tests {
         assert!(!events.quit_requested);
         assert!(events.topology_diff.is_empty());
         assert_eq!(events.pause_states.len(), 1);
+    }
+
+    #[test]
+    fn host_window_parents_wallpaper_and_fills_client_area() {
+        let parent = Synthetic24h2Host::create(PixelRect::new(40, 30, 360, 210))
+            .expect("parent window should be created");
+        let host = DesktopHost::new(DesktopHostConfig {
+            host_window: Some(crate::HostWindow {
+                hwnd: parent.parent_hwnd_isize(),
+                fit: true,
+            }),
+            pause_policy: crate::PausePolicy::disabled(),
+            enable_raw_mouse_input: false,
+            ..DesktopHostConfig::default()
+        })
+        .expect("host window should be accepted");
+
+        assert_eq!(host.windows().len(), 1);
+        let live = host.windows()[0].inspect_live_state();
+        assert_eq!(live.parent, Some(parent.parent_hwnd_isize()));
+        assert_eq!(live.screen_rect, Some(PixelRect::new(40, 30, 360, 210)));
+    }
+
+    #[test]
+    fn host_window_rejects_dead_handles() {
+        let res = DesktopHost::new(DesktopHostConfig {
+            host_window: Some(crate::HostWindow {
+                hwnd: 0,
+                fit: false,
+            }),
+            ..DesktopHostConfig::default()
+        });
+        assert!(res.is_err());
     }
 }

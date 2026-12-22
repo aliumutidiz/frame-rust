@@ -878,6 +878,9 @@ html, body {
 .monitor-row { display: flex; align-items: center; gap: 10px; }
 .monitor-row label { font-size: 12.5px; color: var(--text-secondary); }
 .monitor-row .win-select { flex: 1; }
+.saver-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.saver-row > label:first-child { font-size: 12.5px; color: var(--text-secondary); }
+.saver-row .prop-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .action-buttons { display: flex; gap: 6px; }
 .action-buttons .win-btn-accent { flex: 1; }
 

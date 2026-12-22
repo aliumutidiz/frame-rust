@@ -104,6 +104,7 @@ cargo build --release -p frame-ui -p frame-tools
 **Desktop App Highlights:**
 - Native Windows 11 look (Mica titlebar, system accent color, mixed-DPI support, dark tray menu).
 - **Per-Monitor**, **Clone**, and **Span** layouts, custom playlists, and global hotkeys (`Ctrl+Alt+P` Pause, `Ctrl+Alt+M` Mute, `Ctrl+Alt+N` Next).
+- **Windows screen saver** that plays any wallpaper from your library (**Set as Screen Saver** in the wallpaper panel).
 - **Quality presets** (`Low / Medium / High / Ultra`), **per-app rules** (`Pause / KeepRunning / Mute`), and built-in auto-updates.
 
 ---

@@ -18,12 +18,12 @@ pub mod youtube;
 
 pub use config::{
     AppRule, AppRuleAction, AppSettings, MonitorWallpaperAssignment, MusicWallpaperConfig,
-    NamedPlaylist, SETTINGS_SCHEMA_VERSION, WallpaperAudioOverride, WallpaperDisplayOverride,
-    normalize_wallpaper_key,
+    NamedPlaylist, SETTINGS_SCHEMA_VERSION, ScreensaverConfig, WallpaperAudioOverride,
+    WallpaperDisplayOverride, normalize_wallpaper_key,
 };
 pub use library::{
     LibraryScanResult, WallpaperLibraryEntry, WallpaperSource, is_single_wallpaper_project_dir,
-    is_supported_media_wallpaper_file, scan_wallpaper_library,
+    is_supported_media_wallpaper_file, resolve_preview_path, scan_wallpaper_library,
 };
 
 pub use material::{

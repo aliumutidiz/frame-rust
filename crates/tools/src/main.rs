@@ -32,7 +32,7 @@ use frame_audio::OtherAudioMonitor;
 #[cfg(any(windows, target_os = "linux"))]
 use frame_desktop_host::{
     AppPauseRule, AppRuleBehavior, DesktopHost, DesktopHostConfig, FullscreenPauseScope,
-    PausePolicy, SurfaceCompositionHint, WallpaperWindow,
+    HostWindow, PausePolicy, SurfaceCompositionHint, WallpaperWindow,
 };
 #[cfg(windows)]
 use frame_desktop_host::{
@@ -183,6 +183,16 @@ pub(crate) fn parse_str_flag<'a>(args: &'a [String], flag: &str) -> Option<&'a s
         }
     }
     None
+}
+
+/// Parses `--host-window <hwnd> [--fit-host]`, passed by the screen saver.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn parse_host_window(args: &[String]) -> Option<HostWindow> {
+    let hwnd = parse_str_flag(args, "--host-window")?.parse().ok()?;
+    Some(HostWindow {
+        hwnd,
+        fit: has_flag(args, "--fit-host"),
+    })
 }
 
 pub(crate) fn has_flag(args: &[String], flag: &str) -> bool {
@@ -596,6 +606,7 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
         enable_raw_mouse_input: true,
         synthetic_host: synthetic,
         target_monitor: parse_str_flag(args, "--monitor").map(str::to_string),
+        host_window: parse_host_window(args),
         ..DesktopHostConfig::default()
     };
     let mut host = DesktopHost::new(host_cfg).map_err(|e| e.to_string())?;
@@ -934,6 +945,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
             synthetic,
             parse_str_flag(flag_args, "--monitor").map(str::to_string),
             span_all,
+            parse_host_window(flag_args),
             ready_event.as_deref(),
             max_seconds,
         );
@@ -951,6 +963,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
         target_monitor: parse_str_flag(flag_args, "--monitor").map(str::to_string),
         start_hidden: ready_event.is_some(),
         span_all_monitors: span_all,
+        host_window: parse_host_window(flag_args),
     })
     .map_err(|e| e.to_string())?;
 
@@ -1139,6 +1152,7 @@ fn run_media_with_builtin_webview(
     synthetic: bool,
     target_monitor: Option<String>,
     span_all_monitors: bool,
+    host_window: Option<HostWindow>,
     ready_event: Option<&str>,
     max_seconds: Option<u64>,
 ) -> Result<(), String> {
@@ -1152,6 +1166,7 @@ fn run_media_with_builtin_webview(
         target_monitor,
         start_hidden: ready_event.is_some(),
         span_all_monitors,
+        host_window,
     })
     .map_err(|e| e.to_string())?;
 

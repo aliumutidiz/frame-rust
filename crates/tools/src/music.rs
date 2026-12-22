@@ -243,6 +243,7 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
         synthetic_host: synthetic,
         target_monitor: parse_str_flag(args, "--monitor").map(str::to_string),
         span_all_monitors: has_flag(args, "--span"),
+        host_window: crate::parse_host_window(args),
         start_hidden: true,
     })
     .map_err(|e| e.to_string())?;

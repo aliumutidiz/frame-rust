@@ -382,6 +382,34 @@ pub struct AppSettings {
     /// Persistent toggles for the built-in Now Playing / Music wallpaper mode.
     #[serde(default)]
     pub music: MusicWallpaperConfig,
+    /// Windows screen saver options.
+    #[serde(default)]
+    pub screensaver: ScreensaverConfig,
+}
+
+/// Windows screen saver options.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ScreensaverConfig {
+    /// Whether frame-rust is the current user's Windows screen saver.
+    pub enabled: bool,
+    /// Idle minutes before Windows starts it (`1..=999`, default `10`).
+    pub timeout_minutes: u32,
+    /// Wallpaper to show; `None` uses the desktop's wallpaper.
+    pub wallpaper_path: Option<PathBuf>,
+    /// Keep the screen saver silent (default `true`).
+    pub muted: bool,
+}
+
+impl Default for ScreensaverConfig {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            timeout_minutes: 10,
+            wallpaper_path: None,
+            muted: true,
+        }
+    }
 }
 
 impl Default for AppSettings {
@@ -431,6 +459,7 @@ impl Default for AppSettings {
             playlists: Vec::new(),
             active_playlist_id: None,
             music: MusicWallpaperConfig::default(),
+            screensaver: ScreensaverConfig::default(),
         }
     }
 }
@@ -790,6 +819,7 @@ impl AppSettings {
             self.version = SETTINGS_SCHEMA_VERSION;
         }
         self.music.sanitize();
+        self.screensaver.timeout_minutes = self.screensaver.timeout_minutes.clamp(1, 999);
     }
 }
 

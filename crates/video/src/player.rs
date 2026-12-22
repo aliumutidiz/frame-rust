@@ -300,6 +300,9 @@ impl VideoPlayer {
             ("keep-open", "yes"),
             ("image-display-duration", "inf"),
             ("idle", "yes"),
+            // mpv keeps the display awake by default, which would stop the screen saver and
+            // display sleep for as long as a video wallpaper is running.
+            ("stop-screensaver", "no"),
             ("interpolation", "no"),
             // Small demuxer cache keeps local looping wallpaper RAM footprint tiny; stream mode
             // overrides these immediately below with bounded network buffering.

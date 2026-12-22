@@ -154,6 +154,7 @@ pub(crate) fn cmd_run_app(args: &[String]) -> Result<(), String> {
         enable_raw_mouse_input: false,
         synthetic_host: synthetic,
         target_monitor: parse_str_flag(args, "--monitor").map(str::to_string),
+        host_window: crate::parse_host_window(args),
         ..DesktopHostConfig::default()
     })
     .map_err(|e| e.to_string())?;
@@ -583,6 +584,10 @@ fn forward_common_flags(src: &[String], dst: &mut Vec<String>) {
         dst.push("--monitor".into());
         dst.push(mon.to_string());
     }
+    if let Some(hwnd) = parse_str_flag(src, "--host-window") {
+        dst.push("--host-window".into());
+        dst.push(hwnd.to_string());
+    }
     if let Some(ev) = parse_str_flag(src, "--ready-event") {
         dst.push("--ready-event".into());
         dst.push(ev.to_string());
@@ -593,6 +598,7 @@ fn forward_common_flags(src: &[String], dst: &mut Vec<String>) {
         "--no-tray",
         "--devtools",
         "--span",
+        "--fit-host",
     ] {
         if has_flag(src, flag) {
             dst.push(flag.into());

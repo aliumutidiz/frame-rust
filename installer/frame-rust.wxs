@@ -60,6 +60,8 @@
     <ComponentGroup Id="ProductFiles" Directory="INSTALLFOLDER">
       <Component Id="MainExecutable" Guid="B91C8D32-5A40-4F62-8C21-7D3F9E4A1B02">
         <File Id="FrameRustExe" Source="$(var.StageDir)\frame-rust.exe" KeyPath="yes" />
+        <!-- Created by the app when the user turns on the screen saver -->
+        <RemoveFile Id="RemoveScreenSaver" Name="frame-rust.scr" On="uninstall" />
       </Component>
       <Component Id="LicenseFiles" Guid="C42E9F14-7B51-4A83-9E32-8A4B1C5D2E03">
         <File Id="LicenseMit" Source="$(var.StageDir)\LICENSE-MIT" KeyPath="yes" />

@@ -116,6 +116,17 @@ impl HostFrameEvents {
 }
 
 #[cfg(any(windows, target_os = "linux"))]
+/// Existing window that hosts the wallpaper instead of the desktop (Windows screen saver).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HostWindow {
+    /// Raw parent `HWND`.
+    pub hwnd: isize,
+    /// `true` draws one wallpaper filling the window's client area (screen saver dialog preview);
+    /// `false` lays monitors out at their real screen positions inside it.
+    pub fit: bool,
+}
+
+#[cfg(any(windows, target_os = "linux"))]
 /// Configuration for [`DesktopHost`].
 #[derive(Debug, Clone)]
 pub struct DesktopHostConfig {
@@ -135,6 +146,8 @@ pub struct DesktopHostConfig {
     pub start_hidden: bool,
     /// Stretch a single virtual-desktop-spanning wallpaper window across all connected displays.
     pub span_all_monitors: bool,
+    /// Host wallpaper windows inside this window instead of the desktop (Windows only).
+    pub host_window: Option<HostWindow>,
 }
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -148,6 +161,7 @@ impl Default for DesktopHostConfig {
             target_monitor: None,
             start_hidden: false,
             span_all_monitors: false,
+            host_window: None,
         }
     }
 }

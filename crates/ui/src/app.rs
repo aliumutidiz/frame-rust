@@ -544,6 +544,7 @@ impl UiApp {
         // Reconcile displayed auto-start toggle with live HKCU Run + StartupApproved state
         // (read-only unless an existing Run entry points to a deleted moved/old `.exe`).
         settings.start_with_windows = crate::autostart::reconcile_autostart_on_launch();
+        crate::screensaver::reconcile_on_launch(&mut settings);
         let previews = PreviewRegistry::default();
         let language = Arc::new(RwLock::new(settings.language.clone()));
         let supervisor = WallpaperSupervisor::new();
@@ -2401,6 +2402,55 @@ impl UiApp {
                     },
                 };
                 self.push_state_to_ui(Some(toast));
+            }
+            UiRequest::SetScreensaver {
+                enabled,
+                timeout_minutes,
+                wallpaper_path,
+                muted,
+            } => {
+                let was_enabled = self.settings.screensaver.enabled;
+                self.settings.screensaver = frame_scene::ScreensaverConfig {
+                    enabled,
+                    timeout_minutes,
+                    wallpaper_path: wallpaper_path
+                        .filter(|p| !p.trim().is_empty())
+                        .map(PathBuf::from),
+                    muted,
+                };
+                self.settings.sanitize();
+                let minutes = self.settings.screensaver.timeout_minutes;
+                let applied = if enabled || was_enabled {
+                    crate::screensaver::set_enabled(enabled, minutes)
+                } else {
+                    Ok(())
+                };
+                if applied.is_err() {
+                    self.settings.screensaver.enabled = was_enabled;
+                }
+                let toast = match applied.and(self.settings.save(&self.config_path)) {
+                    Ok(()) => UiToast {
+                        kind: "ok".into(),
+                        message: if enabled {
+                            self.tr_ui("toast.screensaverEnabled", "Screen saver is on")
+                        } else {
+                            self.tr_ui("toast.screensaverDisabled", "Screen saver is off")
+                        },
+                    },
+                    Err(err) => UiToast {
+                        kind: "error".into(),
+                        message: err,
+                    },
+                };
+                self.push_state_to_ui(Some(toast));
+            }
+            UiRequest::PreviewScreensaver { path } => {
+                if let Err(err) = crate::screensaver::preview_now(std::path::Path::new(&path)) {
+                    self.push_state_to_ui(Some(UiToast {
+                        kind: "error".into(),
+                        message: err,
+                    }));
+                }
             }
             UiRequest::DismissWorkshopNotice => {
                 self.settings.workshop_notice_dismissed = true;

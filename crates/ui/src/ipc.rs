@@ -278,6 +278,23 @@ pub enum UiRequest {
         /// Desired auto-start state.
         enabled: bool,
     },
+    /// Apply and persist the Windows screen saver options.
+    SetScreensaver {
+        /// Whether frame-rust is the Windows screen saver.
+        enabled: bool,
+        /// Idle minutes before it starts.
+        timeout_minutes: u32,
+        /// Wallpaper path; `None` or empty uses the desktop's wallpaper.
+        #[serde(default)]
+        wallpaper_path: Option<String>,
+        /// Keep it silent.
+        muted: bool,
+    },
+    /// Start the screen saver immediately with this wallpaper, without saving the choice.
+    PreviewScreensaver {
+        /// Wallpaper file or folder.
+        path: String,
+    },
     /// Permanently dismiss the Steam Workshop first-visit informational banner.
     DismissWorkshopNotice,
     /// Fetch a page of wallpapers from a keyless external free provider (`wallhaven`, `nasa`, `wikimedia`).
@@ -730,6 +747,22 @@ pub struct UiSettingsDto {
     pub extra_library_dirs: Vec<String>,
     /// Built-in Now Playing / Music wallpaper toggles.
     pub music: UiMusicSettingsDto,
+    /// Windows screen saver options.
+    pub screensaver: UiScreensaverDto,
+}
+
+/// Windows screen saver options shown in the wallpaper panel.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UiScreensaverDto {
+    /// Whether frame-rust is the Windows screen saver.
+    pub enabled: bool,
+    /// Idle minutes before it starts.
+    pub timeout_minutes: u32,
+    /// Chosen wallpaper path; `None` uses the desktop's wallpaper.
+    pub wallpaper_path: Option<String>,
+    /// Keep it silent.
+    pub muted: bool,
 }
 
 impl From<&AppSettings> for UiSettingsDto {
@@ -779,6 +812,16 @@ impl From<&AppSettings> for UiSettingsDto {
                 .map(|p| p.to_string_lossy().into_owned())
                 .collect(),
             music: UiMusicSettingsDto::from(&s.music),
+            screensaver: UiScreensaverDto {
+                enabled: s.screensaver.enabled,
+                timeout_minutes: s.screensaver.timeout_minutes,
+                wallpaper_path: s
+                    .screensaver
+                    .wallpaper_path
+                    .as_ref()
+                    .map(|p| p.to_string_lossy().into_owned()),
+                muted: s.screensaver.muted,
+            },
         }
     }
 }

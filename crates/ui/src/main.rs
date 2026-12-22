@@ -72,6 +72,17 @@ fn main() {
 
     init_logging();
     install_panic_logging();
+    if let Some(command) =
+        frame_ui::screensaver::parse_command(&args, frame_ui::screensaver::is_scr_process())
+    {
+        let config = parse_str_flag(&args, "--config").map(PathBuf::from);
+        let wallpaper = parse_str_flag(&args, "--wallpaper").map(PathBuf::from);
+        if let Err(err) = frame_ui::screensaver::run(command, config, wallpaper) {
+            tracing::error!("screen saver failed: {err}");
+            std::process::exit(1);
+        }
+        return;
+    }
     if args.iter().any(|a| a == "--probe-workshop") {
         let q = frame_ui::workshop::WorkshopQuery {
             sort: "trend".to_string(),
