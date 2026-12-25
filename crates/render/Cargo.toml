@@ -14,7 +14,7 @@ frame-audio = { path = "../audio" }
 frame-pkg = { path = "../pkg" }
 frame-scene = { path = "../scene" }
 frame-script = { path = "../script" }
-image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
+image = { version = "0.25.10", default-features = false, features = ["bmp", "jpeg", "png", "webp"] }
 mocari = { version = "0.4.3", default-features = false }
 naga = { version = "31.0.1", features = ["glsl-in", "wgsl-out"] }
 pollster = "1.0.3"

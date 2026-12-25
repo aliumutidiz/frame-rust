@@ -13,8 +13,8 @@ use windows::Win32::Graphics::Direct3D11::{
     ID3D11Device, ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::DirectComposition::{
-    DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionSurface,
-    IDCompositionTarget, IDCompositionVisual2,
+    DCompositionCreateDevice2, IDCompositionDesktopDevice, IDCompositionDevice,
+    IDCompositionSurface, IDCompositionTarget, IDCompositionVisual2,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_ALPHA_MODE_IGNORE, DXGI_FORMAT_B8G8R8A8_UNORM};
 use windows::Win32::Graphics::Dxgi::IDXGIDevice;
@@ -107,6 +107,16 @@ impl StillFrame {
         }
         Self::compose(hwnd, picture)
             .map_err(|e| RenderError::SurfaceCreation(format!("last frame: {e}")))
+    }
+
+    /// Whether Windows dropped the picture, as it does when the desktop compositor restarts.
+    #[must_use]
+    pub fn is_lost(&self) -> bool {
+        self.device
+            .cast::<IDCompositionDevice>()
+            // SAFETY: A live composition device, asked on the thread that made it.
+            .and_then(|device| unsafe { device.CheckDeviceState() })
+            .is_ok_and(|valid| !valid.as_bool())
     }
 
     fn compose(hwnd: isize, picture: &Picture) -> windows::core::Result<Self> {

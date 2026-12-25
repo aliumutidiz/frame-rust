@@ -22,6 +22,8 @@ mod play_limit;
 mod present_stall;
 #[cfg(windows)]
 mod stall_watch;
+#[cfg(windows)]
+mod still_picture;
 #[cfg(any(windows, target_os = "linux"))]
 mod stream;
 
@@ -1094,6 +1096,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
     let Some(mpv_lib) = mpv_lib else {
         return run_media_with_builtin_webview(
             &media_path,
+            still_picture::StillPictureOptions::new(&media_path, scale_mode, &display_ov),
             project_title.as_deref(),
             scale_mode,
             muted,
@@ -1602,6 +1605,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
 #[cfg(windows)]
 fn run_media_with_builtin_webview(
     media_path: &Path,
+    still_options: still_picture::StillPictureOptions,
     project_title: Option<&str>,
     scale_mode: VideoScaleMode,
     muted: bool,
@@ -1640,12 +1644,20 @@ fn run_media_with_builtin_webview(
         VideoScaleMode::Center => "none",
     };
     let vol_norm = (volume / 100.0).clamp(0.0, 1.0);
+    // A web view for a picture that never changes costs some 170 MB, so it is only for pictures
+    // that need one. It also applies the color settings.
+    let try_still = css_filter.is_none() && frame_web::is_image_media_path(media_path);
+    let mut stills: HashMap<String, still_picture::StillPicture> = HashMap::new();
     let mut views: HashMap<String, frame_web::MediaWallpaperView> = HashMap::new();
     let mut audio_owner = audio_owner::AudioOwner::default();
     let audible = audio_owner
         .update(host.windows(), |_| true, |_| false)
         .map(str::to_string);
     for win in host.windows() {
+        if try_still && let Some(still) = still_picture::StillPicture::show(&still_options, win) {
+            stills.insert(win.monitor().device_name.clone(), still);
+            continue;
+        }
         let cfg = frame_web::MediaWallpaperConfig {
             media_path: media_path.to_path_buf(),
             width: win.monitor().bounds.width(),
@@ -1664,8 +1676,9 @@ fn run_media_with_builtin_webview(
     }
 
     println!(
-        "frame-rust built-in zero-DLL media wallpaper running ({} monitor(s), title={:?}, media=`{}`, fit={}, mode={:?}). Press Ctrl-C to stop.",
-        views.len(),
+        "frame-rust built-in zero-DLL media wallpaper running ({} monitor(s), {} without a web view, title={:?}, media=`{}`, fit={}, mode={:?}). Press Ctrl-C to stop.",
+        views.len() + stills.len(),
+        stills.len(),
         project_title.unwrap_or("<direct file>"),
         media_path.display(),
         object_fit,
@@ -1678,7 +1691,8 @@ fn run_media_with_builtin_webview(
         let wait_start = Instant::now();
         while !stop.load(Ordering::Acquire) && wait_start.elapsed() < Duration::from_millis(2000) {
             let _ = host.poll_events(false);
-            if !views.is_empty() && views.values().all(frame_web::MediaWallpaperView::is_ready) {
+            // Still pictures are on screen already.
+            if views.values().all(frame_web::MediaWallpaperView::is_ready) {
                 break;
             }
             host.wait_for_events(15);
@@ -1714,11 +1728,19 @@ fn run_media_with_builtin_webview(
         if !events.topology_diff.is_empty() {
             for removed in &events.topology_diff.removed {
                 views.remove(removed);
+                stills.remove(removed);
             }
             for win in host.windows() {
                 let dev = &win.monitor().device_name;
+                if stills.contains_key(dev) {
+                    continue;
+                }
                 if let Some(view) = views.get(dev) {
                     view.resize(win.monitor().bounds.width(), win.monitor().bounds.height());
+                } else if try_still
+                    && let Some(still) = still_picture::StillPicture::show(&still_options, win)
+                {
+                    stills.insert(dev.clone(), still);
                 } else {
                     let cfg = frame_web::MediaWallpaperConfig {
                         media_path: media_path.to_path_buf(),
@@ -1736,6 +1758,11 @@ fn run_media_with_builtin_webview(
                         views.insert(dev.clone(), view);
                     }
                 }
+            }
+        }
+        for win in host.windows() {
+            if let Some(still) = stills.get_mut(&win.monitor().device_name) {
+                still.refresh(&still_options, win);
             }
         }
         let other_audio_active = other_audio_mon
@@ -1775,6 +1802,7 @@ fn run_media_with_builtin_webview(
     if let Some(ref mut mon) = other_audio_mon {
         mon.stop();
     }
+    drop(stills);
     drop(views);
     drop(host);
     println!("Stopped built-in media wallpaper cleanly.");
