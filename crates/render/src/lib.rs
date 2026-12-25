@@ -26,6 +26,8 @@ pub mod shared_present;
 mod spritesheet;
 #[cfg(windows)]
 pub mod still_frame;
+#[cfg(windows)]
+pub mod still_picture;
 pub mod text;
 pub mod texture;
 pub mod timeline;
