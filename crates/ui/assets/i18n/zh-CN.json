@@ -362,6 +362,8 @@
   "settings.bloom": "泛光",
   "settings.browse": "浏览…",
   "settings.categoriesAria": "设置分类",
+  "settings.autoInstallUpdates": "自动安装更新",
+  "settings.autoInstallUpdatesDesc": "在此窗口已关闭且电脑 10 分钟未使用时安装。需要开启自动检查；便携版不会更新。",
   "settings.checkNow": "立即检查",
   "settings.checkUpdates": "自动检查更新",
   "settings.configFile": "配置文件：",

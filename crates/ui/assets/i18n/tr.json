@@ -362,6 +362,8 @@
   "settings.bloom": "Bloom",
   "settings.browse": "Göz At…",
   "settings.categoriesAria": "Ayar kategorileri",
+  "settings.autoInstallUpdates": "Güncellemeleri otomatik yükle",
+  "settings.autoInstallUpdatesDesc": "Bu pencere kapalıyken ve bilgisayar 10 dakikadır kullanılmıyorken. Otomatik kontrol açık olmalıdır; taşınabilir sürüm güncellenmez.",
   "settings.checkNow": "Şimdi Kontrol Et",
   "settings.checkUpdates": "Güncellemeleri otomatik kontrol et",
   "settings.configFile": "Yapılandırma dosyası:",

@@ -1011,6 +1011,17 @@ impl WallpaperSupervisor {
         self.paused
     }
 
+    /// Whether every display that has a wallpaper of its own is there now.
+    #[cfg(windows)]
+    #[must_use]
+    pub(crate) fn displays_connected(&self) -> bool {
+        let connected = connected_monitors();
+        self.workers
+            .keys()
+            .filter(|key| *key != "default")
+            .all(|key| connected.iter().any(|name| name.eq_ignore_ascii_case(key)))
+    }
+
     /// The failure the status currently reports.
     #[cfg(target_os = "linux")]
     #[must_use]

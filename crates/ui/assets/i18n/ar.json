@@ -334,6 +334,8 @@
   "settings.bloom": "التوهج",
   "settings.browse": "استعراض…",
   "settings.categoriesAria": "فئات الإعدادات",
+  "settings.autoInstallUpdates": "تثبيت التحديثات تلقائياً",
+  "settings.autoInstallUpdatesDesc": "عندما تكون هذه النافذة مغلقة ولم يُستخدم الحاسوب لمدة 10 دقائق. يتطلب التحقق التلقائي، ولا يتم تحديث النسخة المحمولة.",
   "settings.checkNow": "تحقق الآن",
   "settings.checkUpdates": "التحقق من التحديثات تلقائياً",
   "settings.configFile": "ملف الإعدادات:",

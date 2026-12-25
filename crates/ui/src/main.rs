@@ -79,11 +79,17 @@ fn run_update_mode() -> bool {
         && flag == INSTALL_UPDATE_FLAG
     {
         let program = std::env::current_exe().ok();
-        if let Err(err) = frame_ui::updater::launch_detached_msi_upgrade(
-            std::path::Path::new(msi),
-            std::process::id(),
-            program.as_deref(),
-        ) {
+        let msi = std::path::Path::new(msi);
+        let started = frame_ui::updater::prepare_msi_upgrade(msi).and_then(|helper| {
+            frame_ui::updater::launch_detached_msi_upgrade(
+                &helper,
+                msi,
+                std::process::id(),
+                program.as_deref(),
+                false,
+            )
+        });
+        if let Err(err) = started {
             eprintln!("{err}");
             std::process::exit(1);
         }

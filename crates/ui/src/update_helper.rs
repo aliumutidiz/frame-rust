@@ -19,6 +19,8 @@ use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitFo
 const APPLY_UPDATE_FLAG: &str = "--apply-update";
 /// Installs an `.msi` that is already on disk, the way the update button does.
 pub const INSTALL_UPDATE_FLAG: &str = "--install-update";
+/// Starts the program in the tray, without its window.
+const MINIMIZED_FLAG: &str = "--minimized";
 /// File name of the copy. It must differ from the names the installer closes.
 const HELPER_STEM: &str = "frame-rust-updater";
 /// How long the manager is given to close before the installer starts anyway.
@@ -32,16 +34,19 @@ pub struct HelperRequest {
     msi: PathBuf,
     wait_pid: u32,
     relaunch: Option<PathBuf>,
+    /// Start the program again in the tray only.
+    minimized: bool,
 }
 
 impl HelperRequest {
-    /// `--apply-update <msi> <pid> [<exe>]`
+    /// `--apply-update <msi> <pid> [--minimized] [<exe>]`
     fn to_args(&self) -> Vec<OsString> {
         let mut args = vec![
             OsString::from(APPLY_UPDATE_FLAG),
             self.msi.clone().into_os_string(),
             OsString::from(self.wait_pid.to_string()),
         ];
+        args.extend(self.minimized.then(|| OsString::from(MINIMIZED_FLAG)));
         args.extend(self.relaunch.clone().map(PathBuf::into_os_string));
         args
     }
@@ -55,37 +60,51 @@ impl HelperRequest {
         if flag != APPLY_UPDATE_FLAG {
             return None;
         }
+        let (minimized, rest) = match rest {
+            [flag, rest @ ..] if flag == MINIMIZED_FLAG => (true, rest),
+            _ => (false, rest),
+        };
         Some(Self {
             msi: PathBuf::from(msi),
             wait_pid: pid.to_str()?.parse().ok()?,
             relaunch: rest.first().map(PathBuf::from),
+            minimized,
         })
     }
 }
 
-/// Copies `program` next to the installer and starts the copy as the helper. It returns at once;
-/// the caller has to exit for the installation to go on.
+fn updates_dir(msi: &Path) -> PathBuf {
+    msi.parent()
+        .map_or_else(std::env::temp_dir, Path::to_path_buf)
+}
+
+/// Copies `program` next to the installer, to be started as the helper with [`spawn`].
+pub(crate) fn prepare(program: &Path, msi: &Path) -> Result<PathBuf, String> {
+    let dir = updates_dir(msi);
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| format!("failed to prepare updater dir `{}`: {e}", dir.display()))?;
+    copy_helper(program, &dir)
+}
+
+/// Starts the copy made by [`prepare`]. It returns at once; the caller has to exit for the
+/// installation to go on.
 pub(crate) fn spawn(
-    program: &Path,
+    helper: &Path,
     msi: &Path,
     wait_pid: u32,
     relaunch: Option<&Path>,
+    minimized: bool,
 ) -> Result<(), String> {
-    let dir = msi
-        .parent()
-        .map_or_else(std::env::temp_dir, Path::to_path_buf);
-    std::fs::create_dir_all(&dir)
-        .map_err(|e| format!("failed to prepare updater dir `{}`: {e}", dir.display()))?;
-    let helper = copy_helper(program, &dir)?;
     let request = HelperRequest {
         msi: msi.to_path_buf(),
         wait_pid,
         relaunch: relaunch.map(Path::to_path_buf),
+        minimized,
     };
     Command::new(helper)
         .args(request.to_args())
         // Not the install folder, which the installer is about to change.
-        .current_dir(&dir)
+        .current_dir(updates_dir(msi))
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -155,6 +174,9 @@ pub fn run(request: &HelperRequest) {
     if let Some(exe) = target {
         log.line(&format!("Relaunching {}", exe.display()));
         let mut command = Command::new(&exe);
+        if request.minimized {
+            command.arg(MINIMIZED_FLAG);
+        }
         if let Some(dir) = exe.parent() {
             command.current_dir(dir);
         }
@@ -231,12 +253,15 @@ mod tests {
 
     #[test]
     fn the_helper_reads_back_what_the_manager_passes() {
-        let request = HelperRequest {
-            msi: PathBuf::from(r"C:\Users\A B\Temp\frame-rust-updates\new.msi"),
-            wait_pid: 4321,
-            relaunch: Some(PathBuf::from(r"C:\Program Files\x\frame-rust.exe")),
-        };
-        assert_eq!(HelperRequest::from_args(&request.to_args()), Some(request));
+        for minimized in [false, true] {
+            let request = HelperRequest {
+                msi: PathBuf::from(r"C:\Users\A B\Temp\frame-rust-updates\new.msi"),
+                wait_pid: 4321,
+                relaunch: Some(PathBuf::from(r"C:\Program Files\x\frame-rust.exe")),
+                minimized,
+            };
+            assert_eq!(HelperRequest::from_args(&request.to_args()), Some(request));
+        }
         let normal: Vec<OsString> = vec!["--hidden".into()];
         assert_eq!(HelperRequest::from_args(&normal), None);
     }

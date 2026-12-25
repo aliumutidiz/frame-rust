@@ -397,6 +397,8 @@
   "settings.bloom": "Resplandor (Bloom)",
   "settings.browse": "Examinar…",
   "settings.categoriesAria": "Categorías de configuración",
+  "settings.autoInstallUpdates": "Instalar actualizaciones automáticamente",
+  "settings.autoInstallUpdatesDesc": "Cuando esta ventana está cerrada y el PC lleva 10 minutos sin usarse. Requiere la búsqueda automática; la versión portátil no se actualiza.",
   "settings.checkNow": "Comprobar ahora",
   "settings.checkUpdates": "Buscar actualizaciones automáticamente",
   "settings.configFile": "Archivo de configuración:",

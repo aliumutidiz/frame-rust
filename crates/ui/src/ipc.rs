@@ -284,9 +284,12 @@ pub enum UiRequest {
         /// Match Windows lock screen image to a still of the active live wallpaper (#57).
         #[serde(default)]
         sync_windows_lockscreen: Option<bool>,
-        /// Automatically check GitHub Releases for updates on startup.
+        /// Automatically check GitHub Releases for updates on startup and every few hours.
         #[serde(default)]
         check_for_updates: Option<bool>,
+        /// Install updates without asking while the computer is not in use.
+        #[serde(default)]
+        auto_install_updates: Option<bool>,
         /// Playlist auto-rotation interval in minutes (`0` = disabled).
         playlist_interval_minutes: Option<u32>,
         /// Rotate only through Favorite wallpapers.
@@ -886,8 +889,10 @@ pub struct UiSettingsDto {
     pub sync_windows_wallpaper: bool,
     /// Match Windows lock screen image to a still of the active live wallpaper (#57).
     pub sync_windows_lockscreen: bool,
-    /// Automatically check GitHub Releases for newer versions on startup.
+    /// Automatically check GitHub Releases for newer versions on startup and every few hours.
     pub check_for_updates: bool,
+    /// Install updates without asking while the computer is not in use.
+    pub auto_install_updates: bool,
     /// Whether the user has completed or skipped the first-run setup wizard.
     pub onboarding_completed: bool,
     /// Whether the user has dismissed the Steam Workshop first-visit info guide.
@@ -947,6 +952,7 @@ impl From<&AppSettings> for UiSettingsDto {
             sync_windows_wallpaper: s.sync_windows_wallpaper,
             sync_windows_lockscreen: s.sync_windows_lockscreen,
             check_for_updates: s.check_for_updates,
+            auto_install_updates: s.auto_install_updates,
             onboarding_completed: s.onboarding_completed,
             workshop_notice_dismissed: s.workshop_notice_dismissed,
             playlist_interval_minutes: s.playlist_interval_minutes,

@@ -31,7 +31,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetClassNameW, GetForegroundWindow,
     GetLayeredWindowAttributes, GetWindow, GetWindowLongPtrW, GetWindowRect,
     GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
-    LWA_ALPHA, WS_DISABLED, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
+    LWA_ALPHA, SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SystemParametersInfoW, WS_CAPTION, WS_DISABLED, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT,
 };
 #[cfg(windows)]
 use windows::core::{BOOL, PWSTR};
@@ -414,18 +416,10 @@ pub fn sample_live_pause_signals(
     query_foreground_exe: bool,
 ) -> PauseSignals {
     let (battery_saver_active, on_battery_power) = query_power_flags();
-
-    // SAFETY: `SHQueryUserNotificationState` is a pure read-only Shell query.
-    // Intentionally excludes `QUNS_BUSY` (which produces false positives on Windows 11
-    // non-fullscreen/background states); borderless fullscreen is handled per-monitor
-    // via `DWMWA_EXTENDED_FRAME_BOUNDS` below.
-    let exclusive_fullscreen = unsafe { SHQueryUserNotificationState() }.is_ok_and(|state| {
-        state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE
-    });
-
+    let exclusive_fullscreen = query_exclusive_fullscreen();
     let (foreground_window, foreground_exe) =
         sample_foreground_window(ignored_hwnds, query_foreground_exe);
-    let maximized_monitors = sample_maximized_monitors(ignored_hwnds);
+    let maximized_monitors = sample_covered_monitors(ignored_hwnds, false);
 
     PauseSignals {
         session_locked,
@@ -436,6 +430,42 @@ pub fn sample_live_pause_signals(
         foreground_exe,
         maximized_monitors,
     }
+}
+
+#[cfg(windows)]
+fn query_exclusive_fullscreen() -> bool {
+    // SAFETY: `SHQueryUserNotificationState` is a pure read-only Shell query.
+    // Intentionally excludes `QUNS_BUSY` (which produces false positives on Windows 11
+    // non-fullscreen/background states); borderless fullscreen is handled per-monitor
+    // via `DWMWA_EXTENDED_FRAME_BOUNDS`.
+    unsafe { SHQueryUserNotificationState() }
+        .is_ok_and(|state| state == QUNS_RUNNING_D3D_FULL_SCREEN || state == QUNS_PRESENTATION_MODE)
+}
+
+/// Whether an application is fullscreen on any display, also one without the focus: a film on the
+/// second display, or a game played with a controller. The lock screen and a screensaver do not
+/// count, nor does a maximized window on a display without a taskbar.
+#[must_use]
+#[cfg(windows)]
+pub fn fullscreen_app_open() -> bool {
+    !screensaver_running()
+        && (query_exclusive_fullscreen()
+            || !sample_covered_monitors(&HashSet::new(), true).is_empty())
+}
+
+#[cfg(windows)]
+fn screensaver_running() -> bool {
+    let mut running = BOOL(0);
+    // SAFETY: the action writes one `BOOL` to the pointer, which is valid for the call.
+    let queried = unsafe {
+        SystemParametersInfoW(
+            SPI_GETSCREENSAVERRUNNING,
+            0,
+            Some(std::ptr::from_mut(&mut running).cast()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+        )
+    };
+    queried.is_ok() && running.as_bool()
 }
 
 #[cfg(windows)]
@@ -513,10 +543,13 @@ const fn is_overlay_tool_style(ex_style: u32) -> bool {
     (ex_style & (WS_EX_TOOLWINDOW.0 | WS_EX_NOACTIVATE.0 | WS_EX_TRANSPARENT.0)) != 0
 }
 
+/// Monitors covered by an application window: their work area, or with `fullscreen_only` the whole
+/// monitor by a window that is not just maximized.
 #[cfg(windows)]
-fn sample_maximized_monitors(ignored_hwnds: &HashSet<isize>) -> Vec<isize> {
+fn sample_covered_monitors(ignored_hwnds: &HashSet<isize>, fullscreen_only: bool) -> Vec<isize> {
     struct EnumCtx<'a> {
         ignored: &'a HashSet<isize>,
+        fullscreen_only: bool,
         monitors: Vec<isize>,
     }
 
@@ -594,13 +627,18 @@ fn sample_maximized_monitors(ignored_hwnds: &HashSet<isize>) -> Vec<isize> {
             ..Default::default()
         };
         // SAFETY: `mi.cbSize` is initialized to `size_of::<MONITORINFO>()`.
-        let covers_work_area = if unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
+        let covers = if unsafe { GetMonitorInfoW(hmon, &mut mi) }.as_bool() {
             let work = PixelRect::from(mi.rcWork);
             let zoomed = unsafe {
                 // SAFETY: Read-only Win32 maximized state query on valid top-level `hwnd`.
                 IsZoomed(hwnd).as_bool()
             };
-            if zoomed {
+            if ctx.fullscreen_only {
+                // Without a taskbar a maximized window covers everything too, but it keeps the
+                // title bar style that fullscreen windows drop.
+                let only_maximized = zoomed && (style & WS_CAPTION.0) == WS_CAPTION.0;
+                !only_maximized && PixelRect::from(mi.rcMonitor).is_covered_by(rect, 2)
+            } else if zoomed {
                 work.is_covered_by(rect, 12)
             } else {
                 work.is_covered_by(rect, 4)
@@ -609,7 +647,7 @@ fn sample_maximized_monitors(ignored_hwnds: &HashSet<isize>) -> Vec<isize> {
             false
         };
 
-        if covers_work_area {
+        if covers {
             let h = hmon.0 as isize;
             if !ctx.monitors.contains(&h) {
                 ctx.monitors.push(h);
@@ -620,6 +658,7 @@ fn sample_maximized_monitors(ignored_hwnds: &HashSet<isize>) -> Vec<isize> {
 
     let mut ctx = EnumCtx {
         ignored: ignored_hwnds,
+        fullscreen_only,
         monitors: Vec::new(),
     };
     // SAFETY: `ctx` lives on the stack for the duration of synchronous `EnumWindows`.
