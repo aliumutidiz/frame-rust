@@ -12,9 +12,9 @@ use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
     AUDCLNT_BUFFERFLAGS_SILENT, AUDCLNT_E_DEVICE_INVALIDATED, AUDCLNT_SHAREMODE_SHARED,
     AUDCLNT_STREAMFLAGS_LOOPBACK, AudioSessionStateActive, IAudioCaptureClient, IAudioClient,
-    IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2, IMMDevice,
-    IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE, eConsole,
-    eMultimedia, eRender,
+    IAudioSessionControl, IAudioSessionControl2, IAudioSessionEnumerator, IAudioSessionManager2,
+    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, WAVEFORMATEX, WAVEFORMATEXTENSIBLE,
+    eConsole, eMultimedia, eRender,
 };
 use windows::Win32::System::Com::{
     CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
@@ -40,6 +40,16 @@ const WAVE_FORMAT_EXTENSIBLE_TAG: u16 = 0xFFFE;
 const SUBTYPE_IEEE_FLOAT: GUID = GUID::from_u128(0x00000003_0000_0010_8000_00aa00389b71);
 /// `KSDATAFORMAT_SUBTYPE_PCM` (`00000001-0000-0010-8000-00aa00389b71`).
 const SUBTYPE_PCM: GUID = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
+
+/// Audio session of frame-rust's own loopback streams. They repeat what the system plays, so they
+/// are kept apart from the sound a wallpaper makes itself.
+const LISTENING_SESSION: GUID = GUID::from_u128(0x6f0c2b1e_93d4_4a57_b8a6_2d7e51c09f34);
+/// Quietest session peak that counts as sound (-54 dB), so that paused media tabs with an open
+/// stream do not mute the wallpaper.
+const AUDIBLE_PEAK: f32 = 0.002;
+/// The same for a wallpaper of ours. An app that listens can show a quiet wallpaper louder than it
+/// is, and a muted wallpaper falls to zero, so almost any level counts.
+const OWN_AUDIBLE_PEAK: f32 = 0.0001;
 
 /// RAII guard for COM apartment initialization on the WASAPI worker thread.
 struct ComApartmentGuard {
@@ -267,7 +277,7 @@ fn run_capture_session(
             buffer_duration_hns,
             0,
             fmt_guard.as_ptr(),
-            None,
+            Some(&LISTENING_SESSION),
         )
     }
     .map_err(|e| format!("IAudioClient::Initialize(LOOPBACK): {e}"))?;
@@ -594,9 +604,8 @@ impl OtherAudioMonitor {
     /// Like [`Self::start`], but sound from the `ignored` executables (e.g. `"signalrgb.exe"`)
     /// never counts as another app playing.
     ///
-    /// Apps that capture the output through WASAPI loopback (RGB sync, Bluetooth streamers) own a
-    /// session whose meter mirrors the whole mix, wallpaper included. Without an exemption the
-    /// wallpaper hears itself through them and keeps muting and unmuting.
+    /// Apps that only listen to the output (screen recorders, voice chat, RGB sync) are recognized
+    /// without an exemption, see [`MixListener`].
     #[must_use]
     pub fn start_ignoring(ignored: Vec<String>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
@@ -667,12 +676,139 @@ fn other_audio_thread_main(
     };
 
     let own_name = process_exe_name(current_pid);
+    let mut listener: Option<MixListener> = None;
+    let mut own_heard: Option<Instant> = None;
     while !stop.load(Ordering::Acquire) {
-        let active =
-            poll_other_audio_sessions(current_pid, ignored, own_name.as_deref()).unwrap_or(false);
+        let active = audible_sessions(current_pid, ignored, own_name.as_deref())
+            .map(|sessions| {
+                if sessions.own {
+                    own_heard = Some(Instant::now());
+                }
+                // Levels fall slowly, so a listener can still show the wallpaper's sound just after
+                // it went quiet. Once muted, the wallpaper no longer explains any sound.
+                let own = sessions.own
+                    || (!other_playing.load(Ordering::Acquire)
+                        && own_heard.is_some_and(|at| at.elapsed() < Duration::from_millis(1000)));
+                if sessions.others.is_empty() {
+                    listener = None;
+                    false
+                } else if own {
+                    another_source_plays(&sessions, &mut listener, &wake)
+                } else {
+                    listener = None;
+                    true
+                }
+            })
+            .unwrap_or(false);
         other_playing.store(active, Ordering::Release);
         wait_for_wake(&wake, Duration::from_millis(750));
     }
+}
+
+/// A loopback stream of our own, opened only while the wallpaper and another session are both
+/// audible.
+///
+/// An app that captures the output owns a session whose meter shows the whole mix, wallpaper
+/// included, so the wallpaper would hear itself through it and keep muting and unmuting (#157).
+/// Every such session shows the same level, and this stream tells which level that is.
+struct MixListener {
+    device_id: Option<String>,
+    client: IAudioClient,
+    meter: IAudioMeterInformation,
+}
+
+impl MixListener {
+    fn open(device: &IMMDevice) -> windows::core::Result<Self> {
+        // SAFETY: `device` is a valid `IMMDevice` on this COM thread.
+        let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }?;
+        // SAFETY: the returned format is COM-allocated and freed by `CoTaskMemGuard`.
+        let format = CoTaskMemGuard::new(unsafe { client.GetMixFormat() }?);
+        // SAFETY: `format` and the session id outlive the call.
+        unsafe {
+            client.Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK,
+                1_000_000,
+                0,
+                format.as_ptr(),
+                Some(&LISTENING_SESSION),
+            )
+        }?;
+        // SAFETY: `client` was initialized above.
+        let session: IAudioSessionControl = unsafe { client.GetService() }?;
+        let meter = session.cast()?;
+        // SAFETY: as above. Only the level is wanted, so the captured sound is never read.
+        unsafe { client.Start() }?;
+        Ok(Self {
+            device_id: read_device_id(device),
+            client,
+            meter,
+        })
+    }
+}
+
+impl Drop for MixListener {
+    fn drop(&mut self) {
+        // SAFETY: `client` is a started stream on this COM thread.
+        let _ = unsafe { self.client.Stop() };
+    }
+}
+
+/// Whether one of the other audible sessions makes sound itself instead of listening to the mix.
+fn another_source_plays(
+    sessions: &AudibleSessions,
+    listener: &mut Option<MixListener>,
+    wake: &(Mutex<()>, Condvar),
+) -> bool {
+    let device_id = read_device_id(&sessions.device);
+    if listener.as_ref().is_none_or(|l| l.device_id != device_id) {
+        *listener = MixListener::open(&sessions.device)
+            .inspect_err(|e| tracing::debug!(error = %e, "could not listen to the audio mix"))
+            .ok();
+        // The level is right once the stream has run for a moment.
+        wait_for_wake(wake, Duration::from_millis(100));
+    }
+    let Some(listener) = listener else {
+        return true;
+    };
+    let mut samples = vec![Vec::with_capacity(MIX_SAMPLES); sessions.others.len()];
+    for _ in 0..MIX_SAMPLES {
+        for (meter, samples) in sessions.others.iter().zip(&mut samples) {
+            samples.push((peak(&listener.meter), peak(meter)));
+        }
+        wait_for_wake(wake, Duration::from_millis(20));
+    }
+    samples.iter().any(|samples| !shows_the_mix(samples))
+}
+
+const MIX_SAMPLES: usize = 5;
+
+/// Whether a session's level is that of the mix, from `(mix, session)` pairs. The two are read one
+/// after the other, so a few pairs may straddle an update.
+fn shows_the_mix(samples: &[(f32, f32)]) -> bool {
+    let same = samples
+        .iter()
+        .filter(|(mix, session)| (mix - session).abs() <= mix * 1e-4)
+        .count();
+    same * 2 > samples.len()
+}
+
+fn peak(meter: &IAudioMeterInformation) -> f32 {
+    // SAFETY: `meter` is a valid `IAudioMeterInformation` interface pointer.
+    unsafe { meter.GetPeakValue() }.unwrap_or(0.0)
+}
+
+/// Whether the session is one of frame-rust's own loopback streams.
+fn is_listening_session(session: &IAudioSessionControl2) -> bool {
+    // SAFETY: `session` is valid; the returned string is COM-allocated and freed by the guard.
+    let Ok(id) = (unsafe { session.GetSessionIdentifier() }) else {
+        return false;
+    };
+    let _guard = CoTaskMemGuard::new(id.0);
+    // SAFETY: `id` is a NUL-terminated string that lives until `_guard` drops.
+    let id = unsafe { id.to_string() }.unwrap_or_default();
+    id.to_ascii_uppercase()
+        .contains(&format!("{LISTENING_SESSION:?}").to_ascii_uppercase())
 }
 
 /// `.exe` basename of a running process, if it can be queried.
@@ -752,11 +888,20 @@ fn is_ignored_exe(exe: &str, ignored: &[String]) -> bool {
     ignored.iter().any(|name| name.eq_ignore_ascii_case(exe))
 }
 
-fn poll_other_audio_sessions(
+/// The sessions of the default output that make sound right now.
+struct AudibleSessions {
+    device: IMMDevice,
+    /// Whether a wallpaper of ours is one of them.
+    own: bool,
+    /// Meters of the apps that are neither ours nor exempt.
+    others: Vec<IAudioMeterInformation>,
+}
+
+fn audible_sessions(
     current_pid: u32,
     ignored: &[String],
     own_name: Option<&str>,
-) -> Result<bool, String> {
+) -> Result<AudibleSessions, String> {
     // SAFETY: COM is initialized in MTA on this worker thread via `ComApartmentGuard`.
     let enumerator: IMMDeviceEnumerator =
         unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
@@ -773,6 +918,8 @@ fn poll_other_audio_sessions(
     // SAFETY: `sessions` is a valid `IAudioSessionEnumerator` pointer.
     let count = unsafe { sessions.GetCount() }.unwrap_or(0);
 
+    let mut own = false;
+    let mut others = Vec::new();
     for idx in 0..count {
         // SAFETY: `idx < count` on live `IAudioSessionEnumerator`.
         let Ok(ctrl) = (unsafe { sessions.GetSession(idx) }) else {
@@ -788,32 +935,41 @@ fn poll_other_audio_sessions(
         let Ok(ctrl2) = ctrl.cast::<IAudioSessionControl2>() else {
             continue;
         };
-        // Ignore Windows system sounds session and our own worker process.
+        // Ignore the Windows system sounds session.
         // SAFETY: `ctrl2` is a valid `IAudioSessionControl2` interface pointer.
         if unsafe { ctrl2.IsSystemSoundsSession() } == S_OK {
             continue;
         }
         // SAFETY: `ctrl2` is a valid `IAudioSessionControl2` interface pointer.
         let pid = unsafe { ctrl2.GetProcessId() }.unwrap_or(0);
-        if pid == 0 || pid == current_pid {
+        if pid == 0 || is_listening_session(&ctrl2) {
             continue;
         }
-        // Verify the active session is actually emitting sound (> -54 dB) so paused media tabs
-        // with open audio streams do not falsely mute the wallpaper.
-        if let Ok(meter) = ctrl2.cast::<IAudioMeterInformation>() {
-            // SAFETY: `meter` is a valid `IAudioMeterInformation` interface pointer.
-            let peak = unsafe { meter.GetPeakValue() }.unwrap_or(0.0);
-            if peak <= 0.002 {
-                continue;
-            }
+        let Ok(meter) = ctrl2.cast::<IAudioMeterInformation>() else {
+            continue;
+        };
+        let level = peak(&meter);
+        if level <= OWN_AUDIBLE_PEAK {
+            continue;
         }
-        if !process_exe_name(pid).is_some_and(|exe| is_ignored_exe(&exe, ignored))
-            && !own_name.is_some_and(|name| was_started_by(pid, name, &running_processes()))
+        let exe = process_exe_name(pid);
+        if pid == current_pid
+            || own_name.is_some_and(|name| {
+                exe.as_deref()
+                    .is_some_and(|exe| exe.eq_ignore_ascii_case(name))
+                    || was_started_by(pid, name, &running_processes())
+            })
         {
-            return Ok(true);
+            own = true;
+        } else if level > AUDIBLE_PEAK && !exe.is_some_and(|exe| is_ignored_exe(&exe, ignored)) {
+            others.push(meter);
         }
     }
-    Ok(false)
+    Ok(AudibleSessions {
+        device,
+        own,
+        others,
+    })
 }
 
 #[cfg(test)]
@@ -851,6 +1007,26 @@ mod tests {
             .find(|(id, _, _)| Some(*id) == parent)
             .map(|p| &p.2);
         assert!(parent_name.is_none_or(|name| was_started_by(me, name, &all)));
+    }
+
+    #[test]
+    fn a_session_that_only_listens_shows_the_level_of_the_mix() {
+        // Levels measured with a loopback recorder open; one pair straddles an update.
+        assert!(shows_the_mix(&[
+            (0.03256, 0.03256),
+            (0.03231, 0.03231),
+            (0.03182, 0.03147),
+            (0.03058, 0.03058),
+            (0.03011, 0.03011),
+        ]));
+        // An app that plays next to the wallpaper is only a part of the mix.
+        assert!(!shows_the_mix(&[
+            (0.04934, 0.01485),
+            (0.04380, 0.01363),
+            (0.04336, 0.01197),
+            (0.03893, 0.01074),
+            (0.03808, 0.00985),
+        ]));
     }
 
     #[test]
