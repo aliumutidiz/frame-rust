@@ -518,6 +518,7 @@ impl SceneRenderBundle {
                 .map_err(|e| e.to_string())?;
             (gpu, ms)
         };
+        let device_ms = started.elapsed().as_millis();
         let _awake = gpu.keep_awake();
         let target_format = first_ms.format();
         surfaces.insert(first_dev.clone(), first_ms);
@@ -583,7 +584,21 @@ impl SceneRenderBundle {
         drop(assets);
         renderer.run_script_gc();
         trim_process_working_set();
-        println!("Scene loaded in {} ms", started.elapsed().as_millis());
+        #[cfg(windows)]
+        let shaders = frame_render::shader_store::finish_load().map_or(String::new(), |shaders| {
+            format!(
+                ", {} shaders from the cache, {} compiled, {} KB written",
+                shaders.reused,
+                shaders.compiled,
+                shaders.written.div_ceil(1024)
+            )
+        });
+        #[cfg(not(windows))]
+        let shaders = "";
+        println!(
+            "Scene loaded in {} ms ({device_ms} ms for the graphics device{shaders})",
+            started.elapsed().as_millis()
+        );
 
         Ok(Self {
             surfaces,
@@ -834,6 +849,9 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                 frame_scene::wallpaper_cache::dir_for(preset_dir.as_deref().unwrap_or(&scene_path))
             })
             .flatten();
+        if let Some(ref dir) = dir {
+            frame_render::shader_store::use_cache_dir(dir);
+        }
         let composed = dx12_presentation == Dx12PresentationMode::DirectCompositionVisual;
         LastFrames::new(dir.filter(|_| composed && backend == GraphicsBackendPreference::Dx12))
     };

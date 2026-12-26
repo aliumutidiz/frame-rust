@@ -20,6 +20,7 @@ use serde_json::Value;
 
 use crate::assets::SceneAssetSource;
 use crate::context::GpuContext;
+use crate::pipelines;
 use crate::texture::{GpuTexture, normalize_texture_cache_key};
 use crate::timeline::TimelineTrack;
 use crate::we_shader::{ReflectedUniform, shader_module_label, translate_we_shader_pair};
@@ -550,15 +551,6 @@ impl ParticleCustomShader {
         }
 
         let device = gpu.device();
-        let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&shader_module_label("we-particle-custom-vs", name)),
-            source: wgpu::ShaderSource::Wgsl(vs_meta.wgsl.into()),
-        });
-        let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some(&shader_module_label("we-particle-custom-fs", name)),
-            source: wgpu::ShaderSource::Wgsl(fs_meta.wgsl.into()),
-        });
-
         let mut vs_entries = Vec::new();
         if vs_meta.uniform_buffer_size > 0 {
             vs_entries.push(wgpu::BindGroupLayoutEntry {
@@ -630,37 +622,53 @@ impl ParticleCustomShader {
             immediate_size: 0,
         });
 
-        let pipeline = Arc::new(
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(&format!("we-particle-custom-rp-{name}")),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &vs_module,
-                    entry_point: Some("main"),
-                    buffers: &[Some(ParticleCustomVertex::LAYOUT)],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &fs_module,
-                    entry_point: Some("main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: depth_stencil.clone(),
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            }),
-        );
+        let shaders = pipelines::Shaders {
+            label: &shader_module_label("we-particle-custom", name),
+            vertex: pipelines::Stage {
+                wgsl: &vs_meta.wgsl,
+                entry_point: "main",
+            },
+            fragment: pipelines::Stage {
+                wgsl: &fs_meta.wgsl,
+                entry_point: "main",
+            },
+            groups: &[&vs_entries, &fs_entries],
+        };
+        let pipeline = Arc::new(pipelines::create(
+            device,
+            &shaders,
+            |vs_module, fs_module| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(&format!("we-particle-custom-rp-{name}")),
+                    layout: Some(&pl),
+                    vertex: wgpu::VertexState {
+                        module: vs_module,
+                        entry_point: Some("main"),
+                        buffers: &[Some(ParticleCustomVertex::LAYOUT)],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: fs_module,
+                        entry_point: Some("main"),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: target_format,
+                            blend: Some(blend),
+                            write_mask: wgpu::ColorWrites::ALL,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        cull_mode: None,
+                        ..Default::default()
+                    },
+                    depth_stencil: depth_stencil.clone(),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
+            },
+        ));
 
         let vs_uniforms = Arc::new(vs_meta.uniforms);
         let vs_ubo_size = vs_meta.uniform_buffer_size;
@@ -1473,23 +1481,11 @@ impl ParticleLayer {
             .unwrap_or(1.0)
             .clamp(0.0, 5.0);
 
-        let shader = gpu
-            .device()
-            .create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(if uses_refract {
-                    "we-particle-refract-shader"
-                } else {
-                    "we-particle-shader"
-                }),
-                source: wgpu::ShaderSource::Wgsl(
-                    if uses_refract {
-                        PARTICLE_REFRACT_WGSL
-                    } else {
-                        PARTICLE_WGSL
-                    }
-                    .into(),
-                ),
-            });
+        let shader = if uses_refract {
+            PARTICLE_REFRACT_WGSL
+        } else {
+            PARTICLE_WGSL
+        };
 
         let mut bgl_entries = vec![
             wgpu::BindGroupLayoutEntry {
@@ -1622,35 +1618,52 @@ impl ParticleLayer {
             blend,
             depth_stencil.clone(),
         );
-        let pipeline = Arc::new(gpu.device().create_render_pipeline(
-            &wgpu::RenderPipelineDescriptor {
-                label: Some(&format!("we-particle-rp-{name}")),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState {
-                    module: &shader,
-                    entry_point: Some("vs_main"),
-                    buffers: &[Some(ParticleInstance::LAYOUT)],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &shader,
-                    entry_point: Some("fs_main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend: Some(blend),
-                        write_mask: wgpu::ColorWrites::ALL,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    cull_mode: None,
-                    ..Default::default()
-                },
-                depth_stencil: depth_stencil.clone(),
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
+        let shaders = pipelines::Shaders {
+            label: "we-particle",
+            vertex: pipelines::Stage {
+                wgsl: shader,
+                entry_point: "vs_main",
+            },
+            fragment: pipelines::Stage {
+                wgsl: shader,
+                entry_point: "fs_main",
+            },
+            groups: &[&bgl_entries],
+        };
+        let pipeline = Arc::new(pipelines::create(
+            gpu.device(),
+            &shaders,
+            |vs_module, fs_module| {
+                gpu.device()
+                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                        label: Some(&format!("we-particle-rp-{name}")),
+                        layout: Some(&pl),
+                        vertex: wgpu::VertexState {
+                            module: vs_module,
+                            entry_point: Some("vs_main"),
+                            buffers: &[Some(ParticleInstance::LAYOUT)],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        },
+                        fragment: Some(wgpu::FragmentState {
+                            module: fs_module,
+                            entry_point: Some("fs_main"),
+                            targets: &[Some(wgpu::ColorTargetState {
+                                format: target_format,
+                                blend: Some(blend),
+                                write_mask: wgpu::ColorWrites::ALL,
+                            })],
+                            compilation_options: wgpu::PipelineCompilationOptions::default(),
+                        }),
+                        primitive: wgpu::PrimitiveState {
+                            topology: wgpu::PrimitiveTopology::TriangleList,
+                            cull_mode: None,
+                            ..Default::default()
+                        },
+                        depth_stencil: depth_stencil.clone(),
+                        multisample: wgpu::MultisampleState::default(),
+                        multiview_mask: None,
+                        cache: None,
+                    })
             },
         ));
 

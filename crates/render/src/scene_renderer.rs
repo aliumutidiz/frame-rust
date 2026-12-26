@@ -36,6 +36,7 @@ use crate::assets::SceneAssetSource;
 use crate::context::GpuContext;
 use crate::error::{RenderError, Result, SurfaceAcquireFailure};
 use crate::particles::{ParticleFrameContext, ParticleLayer};
+use crate::pipelines;
 use crate::puppet::PuppetRig;
 use crate::spritesheet::{ShownSize, SpriteSheet, frame_duration};
 use crate::text::TextQuadRenderer;
@@ -12183,15 +12184,6 @@ fn build_compiled_pass(
     let pipeline = match &shared {
         Some(built) => built.pipeline.clone(),
         None => {
-            let vs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(&shader_module_label("vs", label)),
-                source: wgpu::ShaderSource::Wgsl(vs_meta.wgsl.clone().into()),
-            });
-            let fs_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(&shader_module_label("fs", label)),
-                source: wgpu::ShaderSource::Wgsl(fs_meta.wgsl.clone().into()),
-            });
-
             let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some(&format!("pl-{label}")),
                 bind_group_layouts: &[Some(&vs_layout), Some(&fs_layout)],
@@ -12205,38 +12197,55 @@ fn build_compiled_pass(
                 attributes: &vert_attrs,
             };
 
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(&format!("rp-{label}")),
-                layout: Some(&pipeline_layout),
-                vertex: wgpu::VertexState {
-                    module: &vs_module,
-                    entry_point: Some("main"),
-                    buffers: &[Some(vert_layout)],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+            let shaders = pipelines::Shaders {
+                label: &shader_module_label("scene", label),
+                vertex: pipelines::Stage {
+                    wgsl: &vs_meta.wgsl,
+                    entry_point: "main",
                 },
-                fragment: Some(wgpu::FragmentState {
-                    module: &fs_module,
-                    entry_point: Some("main"),
-                    targets: &[Some(wgpu::ColorTargetState {
-                        format: target_format,
-                        blend: Some(blend),
-                        write_mask,
-                    })],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState {
-                    topology: wgpu::PrimitiveTopology::TriangleList,
-                    strip_index_format: None,
-                    front_face: wgpu::FrontFace::Ccw,
-                    cull_mode,
-                    unclipped_depth: false,
-                    polygon_mode: wgpu::PolygonMode::Fill,
-                    conservative: false,
+                fragment: pipelines::Stage {
+                    wgsl: &fs_meta.wgsl,
+                    entry_point: "main",
                 },
-                depth_stencil,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
+                groups: &[
+                    &stage_layout_entries(&vs_meta, wgpu::ShaderStages::VERTEX),
+                    &stage_layout_entries(&fs_meta, wgpu::ShaderStages::FRAGMENT),
+                ],
+            };
+            pipelines::create(device, &shaders, |vs_module, fs_module| {
+                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    label: Some(&format!("rp-{label}")),
+                    layout: Some(&pipeline_layout),
+                    vertex: wgpu::VertexState {
+                        module: vs_module,
+                        entry_point: Some("main"),
+                        buffers: &[Some(vert_layout.clone())],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    },
+                    fragment: Some(wgpu::FragmentState {
+                        module: fs_module,
+                        entry_point: Some("main"),
+                        targets: &[Some(wgpu::ColorTargetState {
+                            format: target_format,
+                            blend: Some(blend),
+                            write_mask,
+                        })],
+                        compilation_options: wgpu::PipelineCompilationOptions::default(),
+                    }),
+                    primitive: wgpu::PrimitiveState {
+                        topology: wgpu::PrimitiveTopology::TriangleList,
+                        strip_index_format: None,
+                        front_face: wgpu::FrontFace::Ccw,
+                        cull_mode,
+                        unclipped_depth: false,
+                        polygon_mode: wgpu::PolygonMode::Fill,
+                        conservative: false,
+                    },
+                    depth_stencil: depth_stencil.clone(),
+                    multisample: wgpu::MultisampleState::default(),
+                    multiview_mask: None,
+                    cache: None,
+                })
             })
         }
     };
@@ -14157,6 +14166,16 @@ fn create_stage_layout(
     shader: &TranslatedShader,
     visibility: wgpu::ShaderStages,
 ) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        label: Some("we-stage-bgl"),
+        entries: &stage_layout_entries(shader, visibility),
+    })
+}
+
+fn stage_layout_entries(
+    shader: &TranslatedShader,
+    visibility: wgpu::ShaderStages,
+) -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut layout_entries = Vec::new();
     if !shader.uniforms.is_empty() {
         layout_entries.push(wgpu::BindGroupLayoutEntry {
@@ -14194,10 +14213,7 @@ fn create_stage_layout(
         });
     }
 
-    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-        label: Some("we-stage-bgl"),
-        entries: &layout_entries,
-    })
+    layout_entries
 }
 
 /// The uniform buffer and bindings of one stage of one pass.

@@ -6,6 +6,9 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+/// The compiled shaders of a scene.
+pub const SHADERS_FILE: &str = "shaders.bin";
+
 const LAST_FRAME_PREFIX: &str = "last-frame-";
 
 /// Name of the last picture of a wallpaper in a window of this size.
@@ -70,7 +73,9 @@ fn keep_only_in<'a>(root: &Path, wallpapers: impl IntoIterator<Item = &'a Path>)
         for file in std::fs::read_dir(folder.path()).into_iter().flatten() {
             let Ok(file) = file else { continue };
             let name = file.file_name();
-            if name.to_string_lossy().starts_with(LAST_FRAME_PREFIX) {
+            let name = name.to_string_lossy();
+            // With `shaders.`, also a temporary file that was left behind.
+            if name.starts_with("shaders.") || name.starts_with(LAST_FRAME_PREFIX) {
                 let _ = std::fs::remove_file(file.path());
             }
         }
@@ -105,7 +110,9 @@ mod tests {
         for wallpaper in [old, new] {
             let dir = root.join(folder_name(wallpaper));
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::write(dir.join(last_frame_file(1920, 1080)), b"x").unwrap();
+            for file in [SHADERS_FILE, "shaders.42.tmp", &last_frame_file(1920, 1080)] {
+                std::fs::write(dir.join(file), b"x").unwrap();
+            }
         }
         let foreign = root.join("mine");
         std::fs::create_dir_all(&foreign).unwrap();

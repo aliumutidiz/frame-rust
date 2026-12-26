@@ -237,6 +237,11 @@ impl GpuContext {
         {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
         }
+        // For the compiled shaders of the wallpaper cache.
+        #[cfg(windows)]
+        if info.backend == wgpu::Backend::Dx12 && crate::shader_store::in_use() {
+            required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
+        }
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
             label: Some("frame-rust-device"),
