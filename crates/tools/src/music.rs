@@ -455,11 +455,15 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             if !ev.topology_diff.is_empty()
                 && let Some(ref mut bundle) = bundle_opt
             {
+                for lost in &ev.topology_diff.removed {
+                    bundle.surfaces.remove(lost);
+                }
                 bundle.sync_with_host(&host)?;
                 bundle
                     .renderer
                     .update_media(&bundle.gpu, smtc_monitor.latest());
                 unpainted = crate::unpainted_monitors(&host);
+                crate::owe_new_windows_a_frame(&mut unpainted, &ev.topology_diff);
             }
 
             let all_paused = manual_paused

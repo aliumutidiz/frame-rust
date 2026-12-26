@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 #[cfg(windows)]
 use frame_desktop_host::{
     AppWallpaperConfig, DesktopHost, DesktopHostConfig, EmbeddedAppWallpaper, FullscreenPauseScope,
-    PausePolicy, SurfaceCompositionHint, SystemTrayIcon, TrayCommand,
+    PausePolicy, SurfaceCompositionHint, SystemTrayIcon, TrayCommand, WallpaperWindow,
     enable_per_monitor_dpi_awareness,
 };
 use frame_scene::{AppSettings, scan_wallpaper_library};
@@ -244,7 +244,8 @@ pub(crate) fn cmd_run_app(args: &[String]) -> Result<(), String> {
             }
         }
 
-        if !embedded.is_alive() {
+        // Explorer takes the application's window along when it goes; that is not an exit.
+        if !embedded.is_alive() && host.windows().iter().all(WallpaperWindow::exists) {
             println!("Embedded application exited on its own.");
             break;
         }
@@ -264,7 +265,13 @@ pub(crate) fn cmd_run_app(args: &[String]) -> Result<(), String> {
                 .find(|w| w.monitor().device_name == monitor_dev)
                 .or_else(|| host.windows().first())
         {
-            embedded.resize(win.monitor().bounds.width(), win.monitor().bounds.height());
+            if embedded.is_alive() && !ev.topology_diff.removed.contains(&monitor_dev) {
+                embedded.resize(win.monitor().bounds.width(), win.monitor().bounds.height());
+            } else {
+                drop(embedded);
+                embedded =
+                    EmbeddedAppWallpaper::launch_into(win, &app_cfg).map_err(|e| e.to_string())?;
+            }
         }
 
         let auto_paused = ev

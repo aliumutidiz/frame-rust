@@ -741,8 +741,12 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
         }
 
         if !events.topology_diff.is_empty() || events.explorer_reattached {
+            for lost in &events.topology_diff.removed {
+                bundle.surfaces.remove(lost);
+            }
             bundle.sync_with_host(&host)?;
             unpainted = unpainted_monitors(&host);
+            owe_new_windows_a_frame(&mut unpainted, &events.topology_diff);
         }
 
         if bundle.gpu.is_device_lost() {
@@ -847,6 +851,15 @@ pub(crate) fn unpainted_monitors(host: &DesktopHost) -> std::collections::HashSe
         .iter()
         .map(|w| w.monitor().device_name.clone())
         .collect()
+}
+
+/// A window made while the wallpaper runs shows nothing until it is painted, paused or not.
+#[cfg(any(windows, target_os = "linux"))]
+pub(crate) fn owe_new_windows_a_frame(
+    unpainted: &mut std::collections::HashSet<String>,
+    diff: &frame_desktop_host::MonitorTopologyDiff,
+) {
+    unpainted.extend(diff.added.iter().map(|m| m.device_name.clone()));
 }
 
 #[cfg(any(windows, target_os = "linux"))]

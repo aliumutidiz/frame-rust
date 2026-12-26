@@ -1081,8 +1081,11 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             }
             if !ev.topology_diff.is_empty() || ev.explorer_reattached {
                 if let Some(ref mut b) = bundle_opt {
+                    for lost in &ev.topology_diff.removed {
+                        b.surfaces.remove(lost);
+                    }
                     b.sync_with_host(&host)?;
-                } else if cfg!(target_os = "linux") {
+                } else if cfg!(target_os = "linux") || !ev.topology_diff.added.is_empty() {
                     // Unloaded by the free-memory pause: reload to paint the changed monitors;
                     // the pause branch below unloads again.
                     let mut rebuilt = SceneRenderBundle::build(
@@ -1101,6 +1104,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
                 last_frames.clear();
                 static_frame_painted = false;
                 unpainted = crate::unpainted_monitors(&host);
+                crate::owe_new_windows_a_frame(&mut unpainted, &ev.topology_diff);
             }
             if bundle_opt.as_ref().is_some_and(|b| b.gpu.is_device_lost()) {
                 println!("GPU device lost detected; recreating scene GPU context...");

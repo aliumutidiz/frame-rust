@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect, GetDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GA_PARENT, GW_HWNDPREV, GetAncestor,
-    GetClientRect, GetParent, GetWindow, GetWindowRect, HTTRANSPARENT, MA_NOACTIVATEANDEAT,
-    RegisterClassW, SWP_NOACTIVATE, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
+    GetClientRect, GetParent, GetWindow, GetWindowRect, HTTRANSPARENT, IsWindow,
+    MA_NOACTIVATEANDEAT, RegisterClassW, SWP_NOACTIVATE, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
     WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
     WS_VISIBLE,
@@ -190,6 +190,14 @@ impl WallpaperWindow {
     #[must_use]
     pub const fn composition_hint(&self) -> SurfaceCompositionHint {
         self.composition_hint
+    }
+
+    /// Whether the window is still there. Windows destroys it with the desktop it is embedded in,
+    /// so it does not outlive the `explorer.exe` that owned that desktop.
+    #[must_use]
+    pub fn exists(&self) -> bool {
+        // SAFETY: `IsWindow` accepts any value, also the handle of a destroyed window.
+        unsafe { IsWindow(Some(self.hwnd.raw())) }.as_bool()
     }
 
     /// Re-attaches and repositions this window (e.g. after monitor move/resize or Explorer restart).
