@@ -1285,6 +1285,213 @@ fn camera_object_look_at(origin: [f32; 3], angles: [f32; 3]) -> ([f32; 3], [f32;
     (origin, center, up)
 }
 
+/// Part of a layer's quad, as triangles.
+#[derive(Clone)]
+struct QuadRegion {
+    vertices: wgpu::Buffer,
+    count: u32,
+}
+
+/// Which cells of a grid over the image of a layer its mesh takes something from.
+#[derive(Clone, PartialEq)]
+struct UsedCells(Vec<bool>);
+
+impl UsedCells {
+    const SIDE: usize = 64;
+
+    fn of_mesh(vertices: &[SceneVertex], indices: &[u16]) -> Self {
+        let side = Self::SIDE as f32;
+        let mut cells = vec![false; Self::SIDE * Self::SIDE];
+        for triangle in indices.as_chunks::<3>().0 {
+            let corner = |index: u16| vertices.get(usize::from(index));
+            let [Some(a), Some(b), Some(c)] = triangle.map(corner) else {
+                continue;
+            };
+            // Past the edge, the image repeats its last pixels.
+            let [a, b, c] = [a, b, c].map(|v| v.uv.map(|axis| axis.clamp(0.0, 1.0) * side));
+            let turn = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+            let range = |axis: usize| {
+                let low = a[axis].min(b[axis]).min(c[axis]) as usize;
+                let high = a[axis].max(b[axis]).max(c[axis]) as usize;
+                low.min(Self::SIDE - 1)..=high.min(Self::SIDE - 1)
+            };
+            for y in range(1) {
+                for x in range(0) {
+                    // Out if one side of the triangle leaves the whole cell on its other side.
+                    let outside = [(a, b), (b, c), (c, a)].into_iter().any(|(from, to)| {
+                        let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
+                        (0..4).all(|corner| {
+                            let px = (x + (corner & 1)) as f32 - from[0];
+                            let py = (y + (corner >> 1)) as f32 - from[1];
+                            (dx * py - dy * px) * turn < 0.0
+                        })
+                    });
+                    cells[y * Self::SIDE + x] |= !outside;
+                }
+            }
+        }
+        Self(cells)
+    }
+
+    /// With the cells at `margin` or less, as a fraction of the size of the image, and one more.
+    fn grown(&self, margin: f32) -> Self {
+        let by = (margin * Self::SIDE as f32).ceil() as usize + 1;
+        let along = |cells: &[bool], step: usize, line: usize| {
+            let mut out = vec![false; cells.len()];
+            for first in (0..Self::SIDE).map(|n| n * line) {
+                for at in (0..Self::SIDE).filter(|at| cells[first + at * step]) {
+                    for near in at.saturating_sub(by)..=(at + by).min(Self::SIDE - 1) {
+                        out[first + near * step] = true;
+                    }
+                }
+            }
+            out
+        };
+        Self(along(&along(&self.0, 1, Self::SIDE), Self::SIDE, 1))
+    }
+
+    fn share(&self) -> f32 {
+        self.0.iter().filter(|used| **used).count() as f32 / self.0.len() as f32
+    }
+
+    /// The used part of `quad`, whose image goes from 0 to 1 in `whole`.
+    fn cut(&self, quad: &[SceneVertex], whole: &[SceneVertex]) -> Option<Vec<SceneVertex>> {
+        let corner = |uv: [f32; 2]| {
+            let near = |v: &SceneVertex| (0..2).all(|axis| (v.uv[axis] - uv[axis]).abs() < 1e-4);
+            whole.iter().position(near).map(|at| quad[at])
+        };
+        let origin = corner([0.0, 0.0])?;
+        let (right, down) = (corner([1.0, 0.0])?, corner([0.0, 1.0])?);
+        let at = |x: usize, y: usize| {
+            let [u, v] = [x, y].map(|cell| cell as f32 / Self::SIDE as f32);
+            let mut vertex = origin;
+            for axis in 0..3 {
+                vertex.pos[axis] += u * (right.pos[axis] - origin.pos[axis])
+                    + v * (down.pos[axis] - origin.pos[axis]);
+            }
+            for axis in 0..2 {
+                vertex.uv[axis] +=
+                    u * (right.uv[axis] - origin.uv[axis]) + v * (down.uv[axis] - origin.uv[axis]);
+            }
+            for axis in 0..4 {
+                vertex.uv4[axis] += u * (right.uv4[axis] - origin.uv4[axis])
+                    + v * (down.uv4[axis] - origin.uv4[axis]);
+            }
+            vertex
+        };
+        let mut triangles = Vec::new();
+        for (y, row) in self.0.as_chunks::<{ Self::SIDE }>().0.iter().enumerate() {
+            let mut x = 0;
+            while x < Self::SIDE {
+                let run = row[x..].iter().take_while(|used| **used).count();
+                if run > 0 {
+                    let [a, b] = [at(x, y), at(x + run, y)];
+                    let [c, d] = [at(x, y + 1), at(x + run, y + 1)];
+                    triangles.extend([a, b, c, c, b, d]);
+                }
+                x += run.max(1);
+            }
+        }
+        Some(triangles)
+    }
+}
+
+/// How far from each pixel an effect that writes the image of a layer reads the one before it, as a
+/// fraction of its size. `None` for the effects that are not known here.
+fn effect_reach(
+    shader: &str,
+    combos: &BTreeMap<String, i64>,
+    pass: &CompiledPass,
+    (width, height): (u32, u32),
+) -> Option<f32> {
+    if !pass.scripted_constants.is_empty() || !pass.animated_constants.is_empty() {
+        return None;
+    }
+    let combo = |name: &str| combos.get(name).copied().unwrap_or(0);
+    let number = |name: &str, default: f32| {
+        let Some(value) = pass.constants.get(name) else {
+            return Some(default);
+        };
+        value
+            .as_f64()
+            .map(|number| number as f32)
+            .or_else(|| value.as_str()?.trim().parse().ok())
+            .map(f32::abs)
+    };
+    let reach = match shader.strip_prefix("effects/")? {
+        "opacity" | "pulse" | "tint" | "xray" => 0.0,
+        "shake" => {
+            let most = match combo("AUDIOPROCESSING") {
+                0 => 1.0,
+                _ => 1.0 + number("audioamount", 1.0)?,
+            };
+            number("strength", 0.1)?.powi(2) * most * 1.01
+        }
+        "waterwaves" => number("strength", 0.1)?.powi(2),
+        "cursorripple_combine" => 0.1 * number("ripplestrength", 1.0)?,
+        "foliagesway" if combo("MODE") == 0 => {
+            let aspect = width as f32 / height.max(1) as f32 * number("ratio", 1.0)?;
+            4.0 * 0.005 * number("strength", 0.4)?.powi(2) * aspect.hypot(1.0 / aspect)
+        }
+        _ => return None,
+    };
+    reach.is_finite().then_some(reach)
+}
+
+/// Leaves out of `passes`, which draw the image that a mesh takes its pieces from, the parts of it
+/// that no piece shows and no later pass reads. Meshes tend to use less than half of their image.
+fn draw_only_what_the_mesh_shows(
+    gpu: &GpuContext,
+    passes: &mut [CompiledPass],
+    image_size: (u32, u32),
+    used: &UsedCells,
+    [quad, unpadded]: &[[SceneVertex; 6]; 2],
+) {
+    let mut margin = 0.0;
+    let mut last: Option<(UsedCells, PassGeometry, Option<QuadRegion>)> = None;
+    for pass in passes.iter_mut().rev() {
+        let draws_image = matches!(&pass.target, PassTarget::Offscreen(target) if target.texture_size == image_size);
+        let vertices = match pass.geometry {
+            PassGeometry::LayerQuad if draws_image => Some(quad),
+            PassGeometry::LayerQuadUnpadded if draws_image => Some(unpadded),
+            _ => None,
+        };
+        if let Some(vertices) = vertices {
+            let cells = used.grown(margin);
+            if cells.share() > 0.9 {
+                return;
+            }
+            pass.region = match &last {
+                Some((same, geometry, region)) if *same == cells && *geometry == pass.geometry => {
+                    region.clone()
+                }
+                _ => cells
+                    .cut(vertices, unpadded)
+                    .map(|vertices| quad_region(gpu, &vertices)),
+            };
+            last = Some((cells, pass.geometry, pass.region.clone()));
+        }
+        // From here back, everything may be read.
+        let Some(reach) = pass.reach else { return };
+        margin += reach;
+    }
+}
+
+fn quad_region(gpu: &GpuContext, vertices: &[SceneVertex]) -> QuadRegion {
+    let bytes = SceneVertex::slice_as_bytes(vertices);
+    let buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+        label: Some("quad-region"),
+        size: bytes.len() as u64,
+        usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    gpu.queue().write_buffer(&buffer, 0, bytes);
+    QuadRegion {
+        vertices: buffer,
+        count: vertices.len() as u32,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PassGeometry {
     /// Skinned or static `.mdl` puppet triangle mesh (`puppet_vb` + `puppet_ib`).
@@ -1793,6 +2000,11 @@ struct CompiledPass {
     /// A pass of an effect, whose `g_UserAlpha` is its own setting. In a material it is the
     /// opacity of the layer.
     is_effect: bool,
+    /// How far from each pixel it may read the image of the layer, as a fraction of its size.
+    /// `None` if it is not known.
+    reach: Option<f32>,
+    /// The part of the layer's quad to draw, if the rest never shows.
+    region: Option<QuadRegion>,
 }
 
 /// How a pass does without the effects before its own while all of them are hidden.
@@ -4571,6 +4783,10 @@ impl SceneRenderer {
                 primary_tex.uv_scale
             };
             let quad_verts = build_quad_from_bounds(x0, x1, y0, y1, quad_uv_scale);
+            let layer_quads = [
+                quad_verts,
+                build_quad_from_bounds(x0, x1, y0, y1, [1.0, 1.0]),
+            ];
             let vertex_buffer = gpu.device().create_buffer(&wgpu::BufferDescriptor {
                 label: Some(&format!("layer-vb-{}", obj.name)),
                 size: (quad_verts.len() * size_of::<SceneVertex>()) as u64,
@@ -5150,6 +5366,17 @@ impl SceneRenderer {
                         ],
                     })
                     .collect();
+                if let Some(image) = &puppet_effect_output_rt
+                    && composite_into.is_none()
+                {
+                    draw_only_what_the_mesh_shows(
+                        gpu,
+                        &mut prepared_passes,
+                        image.texture_size,
+                        &UsedCells::of_mesh(&pverts, &submesh.indices),
+                        &layer_quads,
+                    );
+                }
 
                 let pvb = gpu.device().create_buffer(&wgpu::BufferDescriptor {
                     label: Some(&format!("puppet-vb-{}", obj.name)),
@@ -9045,6 +9272,12 @@ impl SceneRenderer {
                                         rpass.draw_indexed(0..layer.puppet_index_count, 0, 0..1);
                                     }
                                 }
+                                PassGeometry::LayerQuad | PassGeometry::LayerQuadUnpadded
+                                    if let Some(region) = &cpass.region =>
+                                {
+                                    rpass.set_vertex_buffer(0, region.vertices.slice(..));
+                                    rpass.draw(0..region.count, 0..1);
+                                }
                                 PassGeometry::LayerQuad | PassGeometry::LocalComposeCapture => {
                                     rpass.set_vertex_buffer(0, layer.vertex_buffer.slice(..));
                                     rpass.draw(0..6, 0..1);
@@ -11438,6 +11671,7 @@ fn build_layer_effect_passes(
                 }
             }
 
+            let combos_used = combos.clone();
             // Translate the effect shader pair via `naga`.
             let (vs_meta, fs_meta) =
                 match translate_we_shader_pair(&vert_src, &frag_src, &combos, |inc| {
@@ -11563,7 +11797,18 @@ fn build_layer_effect_passes(
                     break;
                 }
             };
+            // A pass that writes somewhere else matters only if it reads the image of the layer.
+            let reach = if pass_spec.target.is_none() {
+                effect_reach(shader_name, &combos_used, &compiled, layer_rt_size)
+            } else {
+                let reads_layer = compiled
+                    .textures
+                    .iter()
+                    .any(|tex| Arc::ptr_eq(tex, &prev_rt) || Arc::ptr_eq(tex, &next_rt));
+                (!reads_layer).then_some(0.0)
+            };
             effect_compiled_passes.push(CompiledPass {
+                reach,
                 is_effect: true,
                 ..compiled
             });
@@ -11640,6 +11885,7 @@ fn build_layer_effect_passes(
                         effect,
                         when_shown: false,
                     });
+                    pass.reach = Some(0.0);
                     effect_compiled_passes.push(pass);
                 }
             }
@@ -12293,6 +12539,8 @@ fn build_compiled_pass(
         only_tinted: false,
         untouched: None,
         is_effect: false,
+        reach: None,
+        region: None,
     })
 }
 
@@ -18306,6 +18554,53 @@ void main() {
                 .expect("frame");
             let color = color_at(&rgba, 32, 32);
             assert!(is_near(color, expected), "{color:?} at {time_sec} s");
+        }
+    }
+
+    #[test]
+    fn only_the_cells_that_a_mesh_uses_are_drawn() {
+        let quad = build_quad_from_bounds(-100.0, 100.0, 50.0, -50.0, [0.5, 0.25]);
+        let whole = build_quad_from_bounds(-100.0, 100.0, 50.0, -50.0, [1.0, 1.0]);
+        let mut corners = [whole[0]; 3];
+        for (corner, uv) in corners.iter_mut().zip([[0.0, 0.0], [0.5, 0.0], [0.0, 0.5]]) {
+            corner.uv = uv;
+        }
+        let used = UsedCells::of_mesh(&corners, &[0, 1, 2, 0, 2, 1]);
+        // Half of a quarter of the image, and the cells that its long side crosses.
+        assert!(
+            used.share() > 0.125 && used.share() < 0.14,
+            "{}",
+            used.share()
+        );
+        assert!(used.0[0] && !used.0[UsedCells::SIDE * UsedCells::SIDE - 1]);
+
+        let grown = used.grown(0.25);
+        for (index, near) in grown.0.iter().enumerate() {
+            let [x, y] = [index % UsedCells::SIDE, index / UsedCells::SIDE];
+            // 16 cells of margin and one more, in both directions.
+            assert_eq!(
+                *near,
+                x.saturating_sub(17) + y.saturating_sub(17) <= 32,
+                "{x} {y}"
+            );
+        }
+
+        // The triangles take as much of the quad as cells there are, with the UVs of each place.
+        let cut = used.cut(&quad, &whole).expect("a plain quad");
+        let area: f32 = cut
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|[a, b, c]| {
+                let side = |v: &SceneVertex| [v.pos[0] - a.pos[0], v.pos[1] - a.pos[1]];
+                let (b, c) = (side(b), side(c));
+                (b[0] * c[1] - b[1] * c[0]).abs() / 2.0
+            })
+            .sum();
+        assert!((area / 20_000.0 - used.share()).abs() < 1e-4);
+        for vertex in &cut {
+            let across = (vertex.pos[0] + 100.0) / 200.0;
+            assert!((vertex.uv[0] - across * 0.5).abs() < 1e-5);
         }
     }
 
