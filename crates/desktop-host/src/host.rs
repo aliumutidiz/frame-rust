@@ -395,19 +395,15 @@ impl DesktopHost {
         {
             tracing::info!("Explorer restart detected (TaskbarCreated); re-embedding monitors");
             if let Ok(new_target) = probe_and_prepare_desktop() {
-                self.target = new_target;
-                for win in &mut self.windows {
-                    let mon = win.monitor().clone();
-                    if let Err(err) = win.reattach(mon, &self.target) {
-                        tracing::warn!(error = %err, "failed to reattach window after Explorer restart");
-                    }
-                }
+                out.topology_diff = self.move_to_desktop(new_target);
                 out.explorer_reattached = true;
                 self.sync_monitors_cache();
             }
-        }
-
-        if !self.config.synthetic_host && self.flags.display_changed.swap(false, Ordering::AcqRel) {
+        } else if !self.config.synthetic_host
+            // While Explorer is away there is no desktop to put them in: this waits for it.
+            && self.windows.iter().all(WallpaperWindow::exists)
+            && self.flags.display_changed.swap(false, Ordering::AcqRel)
+        {
             out.topology_diff = self.reconcile_monitors()?;
             self.realign_windows();
         }
@@ -449,6 +445,38 @@ impl DesktopHost {
                 let _ = DispatchMessageW(&msg);
             }
         }
+    }
+
+    /// Puts every window into the desktop of a new `explorer.exe`. The windows that went away with
+    /// the old one are made again, and are in the diff as removed and added: whatever drew into
+    /// them has to start over in the new window.
+    fn move_to_desktop(&mut self, target: DesktopEmbedTarget) -> MonitorTopologyDiff {
+        self.target = target;
+        let mut diff = MonitorTopologyDiff::default();
+        for win in &mut self.windows {
+            let monitor = win.monitor().clone();
+            if win.exists() {
+                if let Err(err) = win.reattach(monitor, &self.target) {
+                    tracing::warn!(error = %err, "failed to reattach window after Explorer restart");
+                }
+                continue;
+            }
+            match WallpaperWindow::create_embedded(
+                monitor.clone(),
+                &self.target,
+                self.config.composition_hint,
+            ) {
+                Ok(new) => {
+                    *win = new;
+                    diff.removed.push(monitor.device_name.clone());
+                    diff.added.push(monitor);
+                }
+                Err(err) => {
+                    tracing::warn!(error = %err, "failed to replace window after Explorer restart");
+                }
+            }
+        }
+        diff
     }
 
     fn reconcile_monitors(&mut self) -> Result<MonitorTopologyDiff> {
@@ -730,5 +758,40 @@ mod tests {
         assert!(!events.quit_requested);
         assert!(events.topology_diff.is_empty());
         assert_eq!(events.pause_states.len(), 1);
+    }
+
+    #[test]
+    fn a_window_lost_with_its_desktop_is_made_again_in_the_next_one() {
+        let mut host = DesktopHost::new(DesktopHostConfig {
+            synthetic_host: true,
+            ..DesktopHostConfig::default()
+        })
+        .expect("synthetic DesktopHost should initialize");
+        let name = host.windows()[0].monitor().device_name.clone();
+
+        // As when `explorer.exe` ends: Windows takes the wallpaper window along.
+        host._synthetic_host = None;
+        let ended = std::time::Instant::now();
+        while host.windows()[0].exists() {
+            assert!(ended.elapsed() < Duration::from_secs(5));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        let desktop = Synthetic24h2Host::create(PixelRect::new(0, 0, 1280, 720)).expect("desktop");
+        let diff = host.move_to_desktop(desktop.as_embed_target());
+        let window = &host.windows()[0];
+        assert!(window.exists());
+        assert_eq!(
+            window.inspect_live_state().parent,
+            Some(desktop.parent_hwnd_isize())
+        );
+        assert_eq!(diff.added.len(), 1);
+        assert_eq!(diff.added[0].device_name, name);
+        assert_eq!(diff.removed, [name]);
+
+        // A window that is still there is moved, and nothing has to start over.
+        let hwnd = window.hwnd_isize();
+        assert!(host.move_to_desktop(desktop.as_embed_target()).is_empty());
+        assert_eq!(host.windows()[0].hwnd_isize(), hwnd);
     }
 }
