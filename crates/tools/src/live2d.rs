@@ -522,6 +522,9 @@ pub(crate) fn cmd_run_live2d(args: &[String]) -> Result<(), String> {
                 break None;
             }
             if !ev.topology_diff.is_empty() {
+                for removed in &ev.topology_diff.removed {
+                    bundle.surfaces.remove(removed);
+                }
                 bundle.sync_with_host(&host)?;
                 unpainted = crate::unpainted_monitors(&host);
             }

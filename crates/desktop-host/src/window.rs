@@ -12,8 +12,8 @@ use windows::Win32::Graphics::Gdi::{CreateSolidBrush, FillRect, GetDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, GA_PARENT, GW_HWNDPREV, GetAncestor,
-    GetClientRect, GetParent, GetWindow, GetWindowRect, HTTRANSPARENT, MA_NOACTIVATEANDEAT,
-    RegisterClassW, SWP_NOACTIVATE, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
+    GetClientRect, GetParent, GetWindow, GetWindowRect, HTTRANSPARENT, IsWindow,
+    MA_NOACTIVATEANDEAT, RegisterClassW, SWP_NOACTIVATE, WINDOWPOS, WM_MOUSEACTIVATE, WM_NCHITTEST,
     WM_WINDOWPOSCHANGING, WNDCLASSW, WS_CLIPCHILDREN, WS_CLIPSIBLINGS, WS_EX_LAYERED,
     WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TRANSPARENT, WS_POPUP,
     WS_VISIBLE,
@@ -172,6 +172,14 @@ impl WallpaperWindow {
     #[must_use]
     pub fn hwnd_isize(&self) -> isize {
         self.hwnd.as_isize()
+    }
+
+    /// Returns `false` once the window is gone. Windows destroys it together with the desktop
+    /// window it is embedded in when `explorer.exe` ends.
+    #[must_use]
+    pub fn is_alive(&self) -> bool {
+        // SAFETY: `IsWindow` accepts any handle value.
+        unsafe { IsWindow(Some(self.hwnd.raw())) }.as_bool()
     }
 
     /// Returns the monitor metadata associated with this window.

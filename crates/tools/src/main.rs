@@ -741,6 +741,9 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
         }
 
         if !events.topology_diff.is_empty() || events.explorer_reattached {
+            for removed in &events.topology_diff.removed {
+                bundle.surfaces.remove(removed);
+            }
             bundle.sync_with_host(&host)?;
             unpainted = unpainted_monitors(&host);
         }
