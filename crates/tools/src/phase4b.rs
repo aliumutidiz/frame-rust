@@ -12,6 +12,8 @@ use std::sync::Arc;
 #[cfg(any(windows, target_os = "linux"))]
 use std::sync::atomic::Ordering;
 #[cfg(any(windows, target_os = "linux"))]
+use std::sync::{Mutex, PoisonError};
+#[cfg(any(windows, target_os = "linux"))]
 use std::time::Duration;
 use std::time::Instant;
 
@@ -30,6 +32,8 @@ use frame_desktop_host::{
 };
 #[cfg(any(windows, target_os = "linux"))]
 use frame_render::ScriptSoundOp;
+#[cfg(any(windows, target_os = "linux"))]
+use frame_render::context::ChosenAdapter;
 #[cfg(windows)]
 use frame_render::still_frame::{Picture, StillFrame};
 use frame_render::{
@@ -458,6 +462,18 @@ pub(crate) fn cmd_compare(args: &[String]) -> Result<(), String> {
 #[cfg(any(windows, target_os = "linux"))]
 const RESUME_POLL_MS: u32 = if cfg!(windows) { 100 } else { 500 };
 
+/// What stays of a scene between loads: the adapter, some 5 MB.
+#[cfg(any(windows, target_os = "linux"))]
+fn kept_adapter() -> std::sync::MutexGuard<'static, Option<ChosenAdapter>> {
+    static ADAPTER: Mutex<Option<ChosenAdapter>> = Mutex::new(None);
+    ADAPTER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+fn take_adapter() -> Option<ChosenAdapter> {
+    kept_adapter().take()
+}
+
 #[cfg(any(windows, target_os = "linux"))]
 struct SceneRenderBundle {
     // Field declaration order matters: drop surfaces & renderer before gpu!
@@ -475,8 +491,39 @@ impl SceneRenderBundle {
         we_assets: Option<&Path>,
         preset_dir: Option<&Path>,
     ) -> Result<Self, String> {
+        let build =
+            |chosen| Self::build_on(chosen, host, gpu_cfg, scene_path, we_assets, preset_dir);
+        // An adapter that is of no use any more is let go here and chosen again.
+        let bundle = match take_adapter().map(|chosen| build(Some(chosen))) {
+            Some(Ok(bundle)) => bundle,
+            _ => build(None)?,
+        };
+        if cfg!(windows) {
+            *kept_adapter() = Some(bundle.gpu.chosen_adapter());
+        }
+        Ok(bundle)
+    }
+
+    fn build_on(
+        chosen: Option<ChosenAdapter>,
+        host: &DesktopHost,
+        gpu_cfg: GpuContextConfig,
+        scene_path: &Path,
+        we_assets: Option<&Path>,
+        preset_dir: Option<&Path>,
+    ) -> Result<Self, String> {
         let started = Instant::now();
-        let instance = GpuContext::create_instance(gpu_cfg);
+        let instance = chosen.as_ref().map_or_else(
+            || GpuContext::create_instance(gpu_cfg),
+            |chosen| chosen.instance().clone(),
+        );
+        let open = |surface: Option<&_>| {
+            match chosen {
+                Some(chosen) => GpuContext::on_adapter(chosen, gpu_cfg),
+                None => GpuContext::new(instance.clone(), surface, gpu_cfg),
+            }
+            .map_err(|e| e.to_string())
+        };
         let first_win = host
             .windows()
             .first()
@@ -495,7 +542,7 @@ impl SceneRenderBundle {
         let (gpu, first_ms) = if use_blt {
             #[cfg(windows)]
             {
-                let gpu = GpuContext::new(instance, None, gpu_cfg).map_err(|e| e.to_string())?;
+                let gpu = open(None)?;
                 let ms = SceneMonitorSurface::new_d3d11_blt(
                     &gpu,
                     first_win.hwnd_isize(),
@@ -512,8 +559,7 @@ impl SceneRenderBundle {
             let first_surface =
                 unsafe { GpuContext::create_surface_for_window(&instance, first_win) }
                     .map_err(|e| e.to_string())?;
-            let gpu = GpuContext::new(instance, Some(&first_surface), gpu_cfg)
-                .map_err(|e| e.to_string())?;
+            let gpu = open(Some(&first_surface))?;
             let ms = SceneMonitorSurface::new(&gpu, first_surface, first_w, first_h)
                 .map_err(|e| e.to_string())?;
             (gpu, ms)
@@ -1123,6 +1169,7 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             if bundle_opt.as_ref().is_some_and(|b| b.gpu.is_device_lost()) {
                 println!("GPU device lost detected; recreating scene GPU context...");
                 drop(bundle_opt.take());
+                drop(take_adapter());
                 let mut rebuilt = SceneRenderBundle::build(
                     &host,
                     gpu_cfg,
