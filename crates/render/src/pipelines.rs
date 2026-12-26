@@ -8,6 +8,8 @@
 /// One stage of a pipeline.
 pub(crate) struct Stage<'a> {
     pub wgsl: &'a str,
+    /// Only the compiled shaders of Windows need it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub entry_point: &'a str,
 }
 
@@ -16,6 +18,8 @@ pub(crate) struct Shaders<'a> {
     pub label: &'a str,
     pub vertex: Stage<'a>,
     pub fragment: Stage<'a>,
+    /// Only the compiled shaders of Windows need it.
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub groups: &'a [&'a [wgpu::BindGroupLayoutEntry]],
 }
 
