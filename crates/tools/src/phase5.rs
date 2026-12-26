@@ -244,17 +244,29 @@ pub(crate) fn cmd_run_app(args: &[String]) -> Result<(), String> {
             }
         }
 
-        if !embedded.is_alive() {
-            println!("Embedded application exited on its own.");
-            break;
-        }
-
         let check_pause = last_pause_check.elapsed() >= pause_poll_interval;
         if check_pause {
             last_pause_check = Instant::now();
         }
         let ev = host.poll_events(check_pause).map_err(|e| e.to_string())?;
         if ev.quit_requested {
+            break;
+        }
+        // Explorer took the application's window down with the wallpaper window: start it again.
+        if host.windows().iter().any(|w| !w.is_alive()) {
+            host.wait_for_events(500);
+            continue;
+        }
+        if ev.explorer_reattached
+            && !embedded.is_alive()
+            && let Some(win) = host.windows().first()
+        {
+            drop(embedded);
+            embedded =
+                EmbeddedAppWallpaper::launch_into(win, &app_cfg).map_err(|e| e.to_string())?;
+        }
+        if !embedded.is_alive() {
+            println!("Embedded application exited on its own.");
             break;
         }
         if !ev.topology_diff.is_empty()

@@ -455,6 +455,9 @@ pub(crate) fn cmd_run_music(args: &[String]) -> Result<(), String> {
             if !ev.topology_diff.is_empty()
                 && let Some(ref mut bundle) = bundle_opt
             {
+                for removed in &ev.topology_diff.removed {
+                    bundle.surfaces.remove(removed);
+                }
                 bundle.sync_with_host(&host)?;
                 bundle
                     .renderer

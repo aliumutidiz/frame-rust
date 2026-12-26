@@ -100,6 +100,7 @@ use std::time::Duration;
 #[derive(Debug, Default)]
 pub struct HostFrameEvents {
     /// Monitor topology diff (if displays were added, resized, DPI-changed, or removed).
+    /// A monitor whose window was replaced after an Explorer restart is both removed and added.
     pub topology_diff: MonitorTopologyDiff,
     /// `true` if `explorer.exe` restarted and all wallpaper windows were re-embedded.
     pub explorer_reattached: bool,

@@ -1081,6 +1081,9 @@ pub(crate) fn cmd_run_scene(args: &[String]) -> Result<(), String> {
             }
             if !ev.topology_diff.is_empty() || ev.explorer_reattached {
                 if let Some(ref mut b) = bundle_opt {
+                    for removed in &ev.topology_diff.removed {
+                        b.surfaces.remove(removed);
+                    }
                     b.sync_with_host(&host)?;
                 } else if cfg!(target_os = "linux") {
                     // Unloaded by the free-memory pause: reload to paint the changed monitors;

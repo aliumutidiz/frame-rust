@@ -390,25 +390,27 @@ impl DesktopHost {
             ..HostFrameEvents::default()
         };
 
+        // The new desktop may not be there yet at `TaskbarCreated`, so lost windows are retried.
         if !self.config.synthetic_host
-            && self.flags.explorer_restarted.swap(false, Ordering::AcqRel)
+            && (self.flags.explorer_restarted.swap(false, Ordering::AcqRel)
+                || (check_pause_now && self.has_lost_windows()))
+            && let Ok(new_target) = probe_and_prepare_desktop()
         {
-            tracing::info!("Explorer restart detected (TaskbarCreated); re-embedding monitors");
-            if let Ok(new_target) = probe_and_prepare_desktop() {
-                self.target = new_target;
-                for win in &mut self.windows {
-                    let mon = win.monitor().clone();
-                    if let Err(err) = win.reattach(mon, &self.target) {
-                        tracing::warn!(error = %err, "failed to reattach window after Explorer restart");
-                    }
-                }
-                out.explorer_reattached = true;
-                self.sync_monitors_cache();
-            }
+            tracing::info!("Explorer restart detected; re-embedding monitors");
+            self.target = new_target;
+            out.topology_diff = self.reembed_windows();
+            out.explorer_reattached = true;
         }
 
-        if !self.config.synthetic_host && self.flags.display_changed.swap(false, Ordering::AcqRel) {
-            out.topology_diff = self.reconcile_monitors()?;
+        // Lost windows cannot be moved; the display change is handled once they are back.
+        if !self.config.synthetic_host
+            && !self.has_lost_windows()
+            && self.flags.display_changed.swap(false, Ordering::AcqRel)
+        {
+            let diff = self.reconcile_monitors()?;
+            out.topology_diff.added.extend(diff.added);
+            out.topology_diff.updated.extend(diff.updated);
+            out.topology_diff.removed.extend(diff.removed);
             self.realign_windows();
         }
 
@@ -449,6 +451,37 @@ impl DesktopHost {
                 let _ = DispatchMessageW(&msg);
             }
         }
+    }
+
+    fn has_lost_windows(&self) -> bool {
+        self.windows.iter().any(|win| !win.is_alive())
+    }
+
+    /// Attaches the windows to the current target and replaces those that are gone. The diff has
+    /// the monitors of new windows as removed and added, so that callers replace their renderers.
+    fn reembed_windows(&mut self) -> MonitorTopologyDiff {
+        let mut diff = MonitorTopologyDiff::default();
+        for win in &mut self.windows {
+            let mon = win.monitor().clone();
+            let result = if win.is_alive() {
+                win.reattach(mon, &self.target)
+            } else {
+                WallpaperWindow::create_embedded(
+                    mon.clone(),
+                    &self.target,
+                    self.config.composition_hint,
+                )
+                .map(|new| {
+                    *win = new;
+                    diff.removed.push(mon.device_name.clone());
+                    diff.added.push(mon);
+                })
+            };
+            if let Err(err) = result {
+                tracing::warn!(error = %err, "failed to re-embed window after Explorer restart");
+            }
+        }
+        diff
     }
 
     fn reconcile_monitors(&mut self) -> Result<MonitorTopologyDiff> {
@@ -730,5 +763,36 @@ mod tests {
         assert!(!events.quit_requested);
         assert!(events.topology_diff.is_empty());
         assert_eq!(events.pause_states.len(), 1);
+    }
+
+    #[test]
+    fn a_window_destroyed_with_explorer_is_replaced_and_reported() {
+        let mut host = DesktopHost::new(DesktopHostConfig {
+            synthetic_host: true,
+            ..DesktopHostConfig::default()
+        })
+        .expect("synthetic DesktopHost should initialize");
+        assert!(!host.has_lost_windows());
+        assert!(host.reembed_windows().is_empty());
+
+        // SAFETY: `WM_CLOSE` makes the thread of the live window destroy it.
+        unsafe {
+            windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+                host.windows()[0].hwnd(),
+                windows::Win32::UI::WindowsAndMessaging::WM_CLOSE,
+                None,
+                None,
+            );
+        }
+        assert!(host.has_lost_windows());
+
+        let diff = host.reembed_windows();
+        assert!(!host.has_lost_windows());
+        assert_eq!(
+            diff.removed,
+            [host.windows()[0].monitor().device_name.clone()]
+        );
+        assert_eq!(diff.added, [host.windows()[0].monitor().clone()]);
+        assert!(diff.updated.is_empty());
     }
 }
