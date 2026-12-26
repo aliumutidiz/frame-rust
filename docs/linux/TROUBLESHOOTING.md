@@ -24,7 +24,8 @@ all of it.
 | **GNOME could not load the frame-rust extension...** | The extension failed. | Open the **Extensions** app for details, then log out and back in. |
 | **Wallpaper failed:** followed by a line about the GNOME extension | As above. The message says which case it is. | Do what the message says, for example press **Enable** in the notice. |
 | Terminal error that mentions `GNOME Shell extension is not ready` | As above, including a GNOME version the extension does not support. | See [GNOME.md](GNOME.md#troubleshooting). |
-| Worker error that starts `Wayland error` | No Wayland session. X11 is not supported. | Log in to a Wayland session. |
+| `Plasma wallpaper compositor did not respond during startup` | Frame tried the available plugin connections but could not reach a working display in time. | Check that **Frame** is selected on the target display in [Desktop and Wallpaper](USER_GUIDE.md#kde-plasma-6), then reapply the wallpaper. If the error persists, log out and back in. |
+| Wayland connection error when running under X11 | Frame needs a Wayland session. | Log in to a Wayland session. |
 | Worker error about `libmpv` | The video library is missing. | `sudo apt install libmpv2` |
 | Worker error `web wallpapers need the WebKit sandbox...` | The sandbox for web wallpapers cannot start. | `sudo apt install bubblewrap xdg-dbus-proxy`. Your system must also allow unprivileged user namespaces. |
 | Worker error `Application wallpapers are not supported...` | `.exe` wallpapers cannot run on Linux. | Choose another wallpaper. |
@@ -89,7 +90,8 @@ To test sound capture, play some music and run `frame-tools probe-audio --second
 | Symptom | Cause | Fix |
 |---|---|---|
 | Ctrl+Alt+P, M, N do nothing | They need GNOME 48 or newer and your confirmation. Another program may use the same keys. | Check **Enable global shortcuts**, and accept GNOME's question. |
-| No tray icon | The AppIndicator extension is off. | Turn it on in the **Extensions** app. |
+| No tray icon | The panel may hide the icon or the tray service may be unavailable. | Launch frame-rust again to reopen the window. On Plasma, check the hidden tray icons. On GNOME, enable AppIndicator in **Extensions**. |
+| The window opens despite `--minimized` | Neither the tray nor a second launch could bring the window back, so Frame opened it at startup. | Check that the desktop session is running and the tray is available, then relaunch Frame. |
 | The window closed but the wallpaper keeps running | This is **Minimize to system tray on close**. | Use the tray icon, or open frame-rust again. To quit: **Settings**, **Library & System**, **Quit frame-rust**. |
 
 ## YouTube and downloads

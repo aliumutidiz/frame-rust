@@ -519,6 +519,16 @@ impl SystemTrayIcon {
 
 impl Drop for SystemTrayIcon {
     fn drop(&mut self) {
+        // Exit can wake the main loop before zbus replies to Event or EventGroup.
+        // zbus holds a read lock through the reply. Wait for in-flight menu calls
+        // to finish so the shell doesn't get NoReply when we disconnect.
+        if let Ok(menu) = self
+            .connection
+            .object_server()
+            .interface::<_, Menu>(MENU_PATH)
+        {
+            drop(menu.get_mut());
+        }
         // Closing the connection releases the bus name, which makes the watcher remove the icon,
         // and ends the watcher thread's signal stream.
         let _ = self.connection.clone().close();

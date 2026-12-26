@@ -6,6 +6,7 @@
 //! the output list. The window-related handlers live in `window.rs`.
 
 use std::collections::HashMap;
+use std::os::unix::fs::FileTypeExt;
 use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -124,22 +125,26 @@ pub(crate) fn connect_plasma(
     let deadline = Instant::now() + Duration::from_secs(3);
     let mut last_error = None;
     let mut found = false;
-    for entry in entries.flatten() {
-        let Ok(name) = entry.file_name().into_string() else {
-            continue;
-        };
-        if !is_plasma_socket(&name)
-            || !entry
-                .file_type()
-                .is_ok_and(|ty| std::os::unix::fs::FileTypeExt::is_socket(&ty))
-        {
-            continue;
-        }
-        let Ok(socket) = super::connect_unix(&entry.path()) else {
-            continue;
-        };
+    let mut candidates = entries
+        .flatten()
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            if !is_plasma_socket(&name) || !entry.file_type().ok()?.is_socket() {
+                return None;
+            }
+            Some((name, super::connect_unix(&entry.path()).ok()?))
+        })
+        .peekable();
+    while let Some((name, socket)) = candidates.next() {
+        // A previous plugin instance can still accept connections without
+        // answering. Reserve time for another display within the same deadline.
         let remaining = deadline.saturating_duration_since(Instant::now());
-        let (conn, queue, mut state) = match init_plasma(socket, remaining) {
+        let timeout = if candidates.peek().is_some() {
+            remaining / 2
+        } else {
+            remaining
+        };
+        let (conn, queue, mut state) = match init_plasma(socket, timeout) {
             Ok(display) => display,
             Err(err) => {
                 last_error = Some(err);

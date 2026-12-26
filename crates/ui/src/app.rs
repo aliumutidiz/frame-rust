@@ -902,6 +902,18 @@ impl UiApp {
     /// Runs the main Win32 + tray + IPC event loop until the user chooses Exit from the tray
     /// (or `max_seconds` expires in smoke-test mode).
     pub fn run(mut self) -> Result<(), String> {
+        // The instance guard is attached after start(). If neither relaunch nor
+        // a panel can restore a minimized launch, don't leave the UI unreachable.
+        #[cfg(target_os = "linux")]
+        if self.config.start_minimized
+            && self.config.max_seconds.is_none()
+            && self.single_instance.is_none()
+            && !self.tray.as_ref().is_some_and(SystemTrayIcon::has_host)
+        {
+            tracing::warn!("no tray host or activation socket; opening the window");
+            self.open_or_focus_window()?;
+        }
+
         let started = Instant::now();
         let mut last_telemetry = Instant::now();
         let mut last_workshop_watch = Instant::now();
@@ -921,18 +933,17 @@ impl UiApp {
                 if session.window.take_close_requested() {
                     #[cfg(windows)]
                     let tray_reachable = self.tray.is_some();
-                    // A second launch brings the window back when no panel shows the icon.
+                    // Query the panel at most once. A second launch can restore the
+                    // window even if registering the tray icon itself failed.
                     #[cfg(target_os = "linux")]
-                    let tray_reachable = self.tray.as_ref().is_some_and(|tray| {
-                        let has_host = tray.has_host();
-                        if !has_host && self.single_instance.is_some() {
-                            tracing::info!("no tray host; launch frame-rust again to reopen");
-                        }
-                        has_host || self.single_instance.is_some()
-                    });
+                    let has_host = self.settings.close_to_tray
+                        && self.tray.as_ref().is_some_and(SystemTrayIcon::has_host);
+                    #[cfg(target_os = "linux")]
+                    let tray_reachable = has_host || self.single_instance.is_some();
                     if self.settings.close_to_tray && tray_reachable {
                         #[cfg(target_os = "linux")]
-                        if !self.tray.as_ref().is_some_and(SystemTrayIcon::has_host) {
+                        if !has_host {
+                            tracing::info!("no tray host; launch frame-rust again to reopen");
                             crate::linux::notify::show_close_hint_once(
                                 self.tr_ui("notify.stillRunningTitle", "frame-rust is still running"),
                                 self.tr_ui(
@@ -945,7 +956,7 @@ impl UiApp {
                         self.session = None;
                         trim_process_working_set();
                     } else {
-                        tracing::info!("window closed with close-to-tray off; exiting");
+                        tracing::info!("window closed without minimizing to tray; exiting");
                         self.running = false;
                     }
                 }
