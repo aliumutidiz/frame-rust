@@ -120,6 +120,21 @@ impl Drop for KeepAwake {
     }
 }
 
+/// A graphics adapter and the instance it belongs to.
+#[derive(Clone, Debug)]
+pub struct ChosenAdapter {
+    instance: wgpu::Instance,
+    adapter: wgpu::Adapter,
+}
+
+impl ChosenAdapter {
+    /// The instance the adapter belongs to; its surfaces have to come from it.
+    #[must_use]
+    pub const fn instance(&self) -> &wgpu::Instance {
+        &self.instance
+    }
+}
+
 impl GpuContext {
     /// Creates a `wgpu::Instance` configured for Windows efficiency and DX12 presentation mode.
     #[must_use]
@@ -220,7 +235,22 @@ impl GpuContext {
             }
             Err(err) => return Err(RenderError::AdapterNotFound(err.to_string())),
         };
+        Self::on_adapter(ChosenAdapter { instance, adapter }, config)
+    }
 
+    /// The adapter in use, to open it again later.
+    #[must_use]
+    pub fn chosen_adapter(&self) -> ChosenAdapter {
+        ChosenAdapter {
+            instance: self.instance.clone(),
+            adapter: self.adapter.clone(),
+        }
+    }
+
+    /// Opens a device on an adapter chosen before. Choosing creates a device on every GPU of the
+    /// machine, which is slow and wakes up the ones that are not going to be used.
+    pub fn on_adapter(chosen: ChosenAdapter, config: GpuContextConfig) -> Result<Self> {
+        let ChosenAdapter { instance, adapter } = chosen;
         let info = adapter.get_info();
         tracing::info!(
             adapter = %info.name,
@@ -236,6 +266,11 @@ impl GpuContext {
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
         {
             required_features |= wgpu::Features::TEXTURE_COMPRESSION_BC;
+        }
+        // For the compiled shaders of the wallpaper cache.
+        #[cfg(windows)]
+        if info.backend == wgpu::Backend::Dx12 && crate::shader_store::in_use() {
+            required_features |= adapter.features() & wgpu::Features::PASSTHROUGH_SHADERS;
         }
 
         let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {

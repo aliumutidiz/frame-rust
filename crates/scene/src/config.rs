@@ -405,8 +405,8 @@ pub struct AppSettings {
     /// to return VRAM to idle for fullscreen games ("Stop (free memory)" mode, issue #27).
     #[serde(default)]
     pub pause_free_memory: bool,
-    /// Keep the last picture of the wallpapers in use, to show it while they load again after a
-    /// pause that freed their memory. Does nothing without `pause_free_memory`.
+    /// Keep the compiled shaders and the last picture of the wallpapers in use, to come back
+    /// sooner from a pause that freed their memory. Does nothing without `pause_free_memory`.
     #[serde(default)]
     pub wallpaper_cache: bool,
     /// Fade from the previous wallpaper to the new one instead of cutting (Windows only).

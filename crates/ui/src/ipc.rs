@@ -255,7 +255,7 @@ pub enum UiRequest {
         /// Unload scene GPU textures and swapchains while paused to free VRAM (#27).
         #[serde(default)]
         pause_free_memory: Option<bool>,
-        /// Show the last picture of the wallpaper while it loads again.
+        /// Keep the compiled shaders and the last picture of the wallpapers in use.
         #[serde(default)]
         wallpaper_cache: Option<bool>,
         /// Fade from one wallpaper to the next.
@@ -890,7 +890,7 @@ pub struct UiSettingsDto {
     pub pause_on_battery: bool,
     /// Unload scene GPU memory while paused ("Stop (free memory)").
     pub pause_free_memory: bool,
-    /// Show the last picture of the wallpaper while it loads again.
+    /// Keep the compiled shaders and the last picture of the wallpapers in use.
     pub wallpaper_cache: bool,
     /// Fade from one wallpaper to the next.
     pub smooth_transition: bool,
