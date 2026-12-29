@@ -43,8 +43,7 @@ use windows::Win32::UI::Shell::{
     DESKTOP_WALLPAPER_POSITION, DWPOS_FILL, DWPOS_SPAN, DesktopWallpaper, IDesktopWallpaper,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SPI_GETDESKWALLPAPER, SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE,
-    SystemParametersInfoW,
+    SPI_SETDESKWALLPAPER, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SystemParametersInfoW,
 };
 use windows::core::{HSTRING, PCWSTR, PWSTR};
 
@@ -113,14 +112,7 @@ impl StaticWallpaperBackup {
     }
 }
 
-/// Returns the cache directory for generated static still frames and backup copies.
-#[must_use]
-pub fn static_sync_dir() -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
-        .map(PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir);
-    base.join("frame-rust").join("static-sync")
-}
+pub use frame_desktop_host::desktop_picture::{static_sync_dir, windows_wallpaper};
 
 /// Snapshot of the settings fields needed to generate and apply a static still frame.
 #[derive(Debug, Clone)]
@@ -802,32 +794,6 @@ fn create_desktop_wallpaper_com() -> Result<IDesktopWallpaper, String> {
         .map_err(|e| format!("CoCreateInstance(DesktopWallpaper) failed: {e}"))
 }
 
-/// The file of the picture Windows shows on the desktop.
-#[must_use]
-pub fn windows_wallpaper() -> Option<PathBuf> {
-    query_spi_desktop_wallpaper()
-}
-
-fn query_spi_desktop_wallpaper() -> Option<PathBuf> {
-    let mut buf = [0u16; 1024];
-    // SAFETY: `buf` is a writable UTF-16 buffer of `buf.len()` `u16` elements for `SPI_GETDESKWALLPAPER`.
-    let ok = unsafe {
-        SystemParametersInfoW(
-            SPI_GETDESKWALLPAPER,
-            buf.len() as u32,
-            Some(buf.as_mut_ptr().cast()),
-            Default::default(),
-        )
-    };
-    if ok.is_err() {
-        return None;
-    }
-    let len = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    let s = String::from_utf16_lossy(&buf[..len]);
-    let trimmed = s.trim();
-    (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
-}
-
 fn set_spi_desktop_wallpaper(path: &Path) -> Result<(), String> {
     let clean = strip_extended_path_prefix(path);
     let wide = to_wide_null(&clean.to_string_lossy());
@@ -910,7 +876,7 @@ fn ensure_desktop_backup(
         }
     }
 
-    if let Some(global) = query_spi_desktop_wallpaper() {
+    if let Some(global) = windows_wallpaper() {
         backup.desktop_global_path = Some(preserve_backup_copy_if_transient(
             &global,
             sync_dir,

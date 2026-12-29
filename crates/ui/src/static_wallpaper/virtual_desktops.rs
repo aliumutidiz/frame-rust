@@ -111,11 +111,7 @@ fn should_update(current: &Path, original: &Path, target: &Path, cache: &Path) -
         return false;
     }
     // Leave custom desktop pictures alone, including any set while Frame ran.
-    same(current, original)
-        || (current.parent().is_some_and(|p| same(p, cache))
-            && current
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with("still_")))
+    same(current, original) || frame_desktop_host::desktop_picture::is_frame_still(current, cache)
 }
 
 pub(super) fn plan(

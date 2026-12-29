@@ -4,6 +4,8 @@
 #[cfg(windows)]
 pub mod app_embed;
 #[cfg(windows)]
+pub mod desktop_picture;
+#[cfg(windows)]
 pub mod embed;
 #[cfg_attr(
     all(not(windows), not(target_os = "linux")),

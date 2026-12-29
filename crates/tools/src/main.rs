@@ -5,6 +5,8 @@
 mod audio_owner;
 #[cfg(windows)]
 mod clone_show;
+#[cfg(windows)]
+mod desktop_switch;
 #[cfg(target_os = "linux")]
 mod linux;
 mod live2d;
@@ -1409,6 +1411,12 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
     let mut audio_owner = audio_owner::AudioOwner::default();
     let mut own_music = own_music::OwnMusic::start(flag_args, muted || synthetic);
     #[cfg(windows)]
+    let mut desktop_switch = (!synthetic
+        && saved_settings.sync_windows_wallpaper
+        && !frame_web::is_image_media_path(&media_path))
+    .then(desktop_switch::SwitchFade::watch)
+    .flatten();
+    #[cfg(windows)]
     let mut stall_watches: HashMap<String, stall_watch::StallWatch> = HashMap::new();
     #[cfg(windows)]
     let mut trace = stall_watch::Trace::default();
@@ -1689,7 +1697,13 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
         // Video decoding/presentation runs on mpv's own GPU thread; host thread sleeps
         // cleanly in the OS kernel with ~0.0% CPU usage!
         #[cfg(windows)]
-        host.wait_for_events(500);
+        if let Some(watch) = desktop_switch.as_mut() {
+            if !watch.wait(&host, transition.active()) {
+                desktop_switch = None;
+            }
+        } else {
+            host.wait_for_events(500);
+        }
         #[cfg(target_os = "linux")]
         host.wait_for_events(if first_frame.pending() { 20 } else { 500 });
     }
