@@ -1,3 +1,5 @@
+<p align="center"><strong>English</strong> | <a href="README.vi.md">Tiếng Việt</a></p>
+
 <p align="center">
   <a href="https://github.com/aliumutidiz/frame-rust/releases/latest"><img src="docs/assets/hero.webp" alt="Six desktops, one after another: an enchanted forest with glass widgets, a cafe at night with a nixie clock, a field of red flowers with paper scenes, a cable car over city lights, a blue night with thin white lines, and a cat at a window" width="100%" /></a>
 </p>

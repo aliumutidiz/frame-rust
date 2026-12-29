@@ -709,7 +709,7 @@
               <div class="music-screen-art" id="music-prev-art"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18V5.5l11-2V16"/><ellipse cx="6.5" cy="18" rx="2.5" ry="2"/><ellipse cx="17.5" cy="16" rx="2.5" ry="2"/></svg></div>
               <div class="music-screen-info" id="music-prev-right">
                 <div class="music-screen-meta" id="music-prev-info">
-                  <span class="music-prev-badge">NOW PLAYING · SPOTIFY</span>
+                  <span class="music-prev-badge" data-i18n="music.previewNowPlaying" data-i18n-vars='{"source":"SPOTIFY"}'>NOW PLAYING · SPOTIFY</span>
                   <strong class="music-screen-title" data-i18n="music.previewTrackTitle">Track title</strong>
                   <span class="music-screen-artist" data-i18n="music.previewArtistName">Artist</span>
                 </div>
@@ -869,7 +869,7 @@
           <div class="yt-card yt-preview-card" id="yt-preview-card" hidden>
             <div class="yt-preview-layout">
               <div class="yt-thumb-wrap">
-                <img id="yt-thumb" class="yt-thumb" alt="YouTube video thumbnail" />
+                <img id="yt-thumb" class="yt-thumb" alt="YouTube video thumbnail" data-i18n-alt="discover.ytThumbnailAlt" />
                 <span class="yt-duration-badge" id="yt-duration-badge" hidden></span>
               </div>
               <div class="yt-preview-info">
@@ -1699,7 +1699,7 @@
                 </svg>
                 <div>
                   <div class="setting-title" data-i18n="settings.hiddenWallpapers">Hidden wallpapers</div>
-                  <div class="setting-desc" id="hidden-wallpapers-desc">0 hidden</div>
+                  <div class="setting-desc" id="hidden-wallpapers-desc" data-i18n="settings.hiddenCountMany" data-i18n-vars='{"count":0}'>0 hidden</div>
                 </div>
               </div>
               <button class="win-btn" id="btn-restore-hidden" data-i18n="settings.restoreHidden">Restore All</button>
@@ -1747,7 +1747,7 @@
           <span id="try-sub"></span>
         </div>
         <button type="button" class="win-btn-accent" id="try-keep" data-i18n="try.keep">Keep</button>
-        <button type="button" class="win-btn" id="try-back">Go back</button>
+        <button type="button" class="win-btn" id="try-back" data-i18n="try.goBack">Go back</button>
       </div>
 
       <!-- Subtle Native Status Strip -->
@@ -1822,7 +1822,7 @@
             <span class="meta-chip" id="net-badge-hwdec" hidden>—</span>
           </div>
           <div class="net-buf-row">
-            <span id="net-buf-label">Buffer: 0.0s</span>
+            <span id="net-buf-label" data-i18n="network.buffer" data-i18n-vars='{"seconds":"0.0"}'>Buffer: 0.0s</span>
             <span id="net-bitrate-label"></span>
           </div>
           <div class="net-buf-track">

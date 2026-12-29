@@ -4,6 +4,7 @@
         "Id": "io.github.frame_rust.wallpaper",
         "Name": "Frame",
         "Description": "Display a running frame-rust wallpaper",
+        "Description[vi]": "Hiển thị hình nền frame-rust đang chạy",
         "Icon": "preferences-desktop-wallpaper",
         "License": "GPL-3.0"
     },

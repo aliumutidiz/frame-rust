@@ -7,6 +7,7 @@
 
 use std::path::PathBuf;
 
+use frame_ui::i18n::{tr_fmt, tr_or, translate_backend_message};
 use frame_ui::{UiApp, UiAppConfig};
 
 #[cfg(all(windows, not(debug_assertions)))]
@@ -22,6 +23,48 @@ fn attach_parent_console_if_cli(args: &[String]) {
                 windows::Win32::System::Console::ATTACH_PARENT_PROCESS,
             );
         }
+    }
+}
+
+/// UI language for CLI/fatal text before settings load: Windows UI language, else locale env.
+fn cli_language() -> &'static str {
+    #[cfg(windows)]
+    {
+        // SAFETY: reads the current user's configured UI language.
+        let lang_id = unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() };
+        return match lang_id & 0x03ff {
+            0x0004 => "zh-CN",
+            0x001f => "tr",
+            0x000a => "es",
+            0x0001 => "ar",
+            0x0029 => "fa",
+            0x000c => "fr",
+            0x002a => "vi",
+            0x0019 => "ru",
+            _ => "en",
+        };
+    }
+    #[cfg(not(windows))]
+    {
+        for name in ["LANGUAGE", "LC_ALL", "LC_MESSAGES", "LANG"] {
+            if let Ok(value) = std::env::var(name) {
+                for entry in value.split(':') {
+                    match entry.split(['_', '.', '@', '-']).next() {
+                        Some("zh") => return "zh-CN",
+                        Some("tr") => return "tr",
+                        Some("es") => return "es",
+                        Some("ar") => return "ar",
+                        Some("fa") => return "fa",
+                        Some("fr") => return "fr",
+                        Some("vi") => return "vi",
+                        Some("ru") => return "ru",
+                        Some("en" | "C" | "POSIX") => return "en",
+                        _ => {}
+                    }
+                }
+            }
+        }
+        "en"
     }
 }
 
@@ -188,20 +231,28 @@ fn main() {
         return;
     }
     if args.iter().any(|a| a == "--help" || a == "-h") {
+        let language = cli_language();
         let devtools = if cfg!(windows) {
-            "Enable WebView2 DevTools (F12)"
+            tr_or(
+                language,
+                "cli.help.devtoolsWindows",
+                "Enable WebView2 DevTools (F12)",
+            )
         } else {
-            "Enable web developer tools"
+            tr_or(
+                language,
+                "cli.help.devtoolsOther",
+                "Enable web developer tools",
+            )
         };
         println!(
-            "frame-ui — Live Wallpaper Engine Desktop Manager\n\
-             Usage: frame-ui [--minimized] [--devtools] [--no-resume] [--seconds N] [--config <path>]\n\n\
-             Flags:\n\
-               --minimized      Start directly in the system tray (0 MB UI RAM)\n\
-               --devtools       {devtools}\n\
-               --no-resume      Do not auto-launch the saved default wallpaper on startup\n\
-               --seconds N      Auto-exit after N seconds (for smoke testing)\n\
-               --config <path>  Override settings.json path"
+            "{}",
+            tr_fmt(
+                language,
+                "cli.help",
+                "frame-ui — Live Wallpaper Engine Desktop Manager\nUsage: frame-ui [--minimized] [--devtools] [--no-resume] [--seconds N] [--config <path>]\n\nFlags:\n  --minimized      Start directly in the system tray (0 MB UI RAM)\n  --devtools       {devtools}\n  --no-resume      Do not auto-launch the saved default wallpaper on startup\n  --seconds N      Auto-exit after N seconds (for smoke testing)\n  --config <path>  Override settings.json path",
+                &[("devtools", devtools)],
+            )
         );
         return;
     }
@@ -242,7 +293,15 @@ fn main() {
         Ok(()) => {}
         Err(err) => {
             tracing::error!("fatal frame-ui error: {err}");
-            eprintln!("frame-ui error: {err}");
+            eprintln!(
+                "{}",
+                tr_fmt(
+                    cli_language(),
+                    "fatal.frameUiError",
+                    "frame-ui error: {error}",
+                    &[("error", &translate_backend_message(cli_language(), &err))]
+                )
+            );
             #[cfg(all(windows, not(debug_assertions)))]
             show_fatal_error_dialog(&err);
             std::process::exit(1);
@@ -256,8 +315,12 @@ fn show_fatal_error_dialog(err: &str) {
     use windows::core::PCWSTR;
 
     let title: Vec<u16> = "frame-rust\0".encode_utf16().collect();
-    let body_text = format!(
-        "frame-rust could not open its window:\n\n{err}\n\nMake sure Microsoft Edge WebView2 Runtime is installed and check %LOCALAPPDATA%\\frame-rust\\logs\\frame-rust.log."
+    let language = cli_language();
+    let body_text = tr_fmt(
+        language,
+        "fatal.couldNotOpenWindow",
+        "frame-rust could not open its window:\n\n{error}\n\nMake sure Microsoft Edge WebView2 Runtime is installed and check %LOCALAPPDATA%\\frame-rust\\logs\\frame-rust.log.",
+        &[("error", &translate_backend_message(language, err))],
     );
     let body: Vec<u16> = body_text.encode_utf16().chain(std::iter::once(0)).collect();
     // SAFETY: Both UTF-16 slices are NUL-terminated for the synchronous `MessageBoxW` call.

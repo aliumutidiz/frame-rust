@@ -148,6 +148,28 @@
     "Background Image": "prop.backgroundImage",
     // Wallpaper Engine built-in key, turned into words by `readable_label` in ipc.rs.
     "Scheme color": "prop.schemeColor",
+    "Background Color": "archive.property.backgroundColor",
+    "Background Image": "archive.property.backgroundImage",
+    "Primary Aurora Color": "catalog.auroraBorealis.property.primaryAuroraColor",
+    "Secondary Aurora Color": "catalog.auroraBorealis.property.secondaryAuroraColor",
+    "Wave Speed": "catalog.auroraBorealis.property.waveSpeed",
+    "Star Density": "catalog.auroraBorealis.property.starDensity",
+    "Grid Neon Color": "catalog.synthwaveHorizon.property.gridNeonColor",
+    "Sun Accent Color": "catalog.synthwaveHorizon.property.sunAccentColor",
+    "Grid Speed": "catalog.synthwaveHorizon.property.gridSpeed",
+    "Primary Bokeh Color": "catalog.bokehDrift.property.primaryBokehColor",
+    "Accent Bokeh Color": "catalog.bokehDrift.property.accentBokehColor",
+    "Orb Count": "catalog.bokehDrift.property.orbCount",
+    "Drift Speed": "catalog.bokehDrift.property.driftSpeed",
+    "Primary Ring Color": "catalog.audioEclipse.property.primaryRingColor",
+    "Peak Glow Color": "catalog.audioEclipse.property.peakGlowColor",
+    "Audio Sensitivity": "catalog.audioEclipse.property.audioSensitivity",
+    "Node & Line Color": "catalog.orbitalConstellation.property.nodeLineColor",
+    "Node Count": "catalog.orbitalConstellation.property.nodeCount",
+    "Motion Speed": "catalog.orbitalConstellation.property.motionSpeed",
+    "Accent Glow Color": "catalog.minimalHorizonClock.property.accentGlowColor",
+    "24-Hour Format": "catalog.minimalHorizonClock.property.format24Hour",
+    "Show Seconds": "catalog.minimalHorizonClock.property.showSeconds",
   };
 
   function propLabel(value) {
@@ -172,7 +194,7 @@
 
   const EXTRA_TAG_KEYS = {
     Customizable: "filter.customizable", Approved: "filter.approved",
-    "Audio responsive": "filter.audioResponsive", "Media Integration": "filter.mediaIntegration",
+    "Audio responsive": "filter.audioResponsive", "Audio Responsive": "filter.audioResponsive", "Media Integration": "filter.mediaIntegration",
     Everyone: "rating.everyone", Questionable: "rating.questionable", Mature: "rating.mature",
     Scene: "type.scene", Video: "type.video", Web: "type.web", Application: "type.application",
     "Video Texture": "tag.videoTexture",
@@ -183,11 +205,20 @@
     return key ? t(key, value) : genreLabel(value);
   }
 
+  const RESOLUTION_WORD_KEYS = {
+    Portrait: "resolution.portrait",
+    Ultrawide: "resolution.ultrawide",
+    Dual: "resolution.dual",
+    Triple: "resolution.triple",
+  };
+
   function resolutionLabel(value) {
-    // Portrait tags carry their size; only the word is translated.
+    // These tags carry their size; only the word is translated.
     const text = value || "";
-    if (!text.startsWith("Portrait ")) return text;
-    return `${t("resolution.portrait", "Portrait")} ${text.slice("Portrait ".length)}`;
+    const match = /^(\S+) (.+)$/.exec(text);
+    const key = match && RESOLUTION_WORD_KEYS[match[1]];
+    if (!key) return text;
+    return `${t(key, match[1])} ${match[2]}`;
   }
 
   function captureI18nDefaults() {
@@ -218,12 +249,23 @@
       saved.ariaLabel = el.getAttribute("aria-label") || "";
       i18n.defaults.set(el, saved);
     }
+    for (const el of document.querySelectorAll("[data-i18n-alt]")) {
+      const saved = i18n.defaults.get(el) || {};
+      saved.alt = el.getAttribute("alt") || "";
+      i18n.defaults.set(el, saved);
+    }
   }
 
   function applyTranslations() {
     for (const el of document.querySelectorAll("[data-i18n]")) {
       const saved = i18n.defaults.get(el) || {};
-      el.textContent = t(el.dataset.i18n, saved.text != null ? saved.text : el.textContent);
+      // Initial texts whose translation carries a placeholder (e.g. "{count} hidden
+      // wallpapers") name their starting values in data-i18n-vars as JSON.
+      let vars;
+      if (el.dataset.i18nVars) {
+        try { vars = JSON.parse(el.dataset.i18nVars); } catch (_) { vars = undefined; }
+      }
+      el.textContent = t(el.dataset.i18n, saved.text != null ? saved.text : el.textContent, vars);
     }
     for (const el of document.querySelectorAll("[data-i18n-html]")) {
       const saved = i18n.defaults.get(el) || {};
@@ -248,6 +290,13 @@
       el.setAttribute(
         "aria-label",
         t(el.dataset.i18nAriaLabel, saved.ariaLabel != null ? saved.ariaLabel : (el.getAttribute("aria-label") || ""))
+      );
+    }
+    for (const el of document.querySelectorAll("[data-i18n-alt]")) {
+      const saved = i18n.defaults.get(el) || {};
+      el.setAttribute(
+        "alt",
+        t(el.dataset.i18nAlt, saved.alt != null ? saved.alt : (el.getAttribute("alt") || ""))
       );
     }
     renderSetupNotice();
@@ -425,6 +474,7 @@
     },
     wikimedia: {
       label: "Wikimedia Loops",
+      labelKey: "discover.wikimediaLoops",
       placeholderKey: "discover.wikimedia.placeholder",
       placeholder: "Search CC0 / Public Domain timelapses (e.g. clouds, ocean, forest)…",
       loadingKey: "discover.wikimedia.loading",
@@ -459,6 +509,12 @@
       emptySub: "Retry, or browse the latest wallpapers on wallsflow.com.",
     },
   };
+
+  // Only sources whose name is translated carry a labelKey; the rest are proper names.
+  function externalSourceLabel(meta) {
+    if (!meta) return "";
+    return meta.labelKey ? t(meta.labelKey, meta.label) : meta.label;
+  }
 
   function makeExternalSourceState() {
     return {
@@ -874,7 +930,7 @@
           btn.hidden = true;
         });
       showToast("info", t("toast.sourceUnavailable", "{source} is currently unavailable", {
-        source: EXTERNAL_SOURCE_META[src].label,
+        source: externalSourceLabel(EXTERNAL_SOURCE_META[src]),
       }));
       if (state.discoverSource === src) {
         setDiscoverSource("wallhaven");
@@ -1669,7 +1725,7 @@
           : t("update.connecting", "Connecting…"));
       document.getElementById("upd-progress-bytes").textContent = bytesText;
       document.getElementById("upd-progress-hint").textContent = state.isPortableInstall
-        ? (pkg?.name || "Portable ZIP")
+        ? (pkg?.name || t("update.portableZip", "Portable ZIP"))
         : isDone
           ? t("update.setupLaunched", "Setup Wizard launched")
           : (upd.msiName || t("update.verifiedMsi", "Verified MSI installer"));
@@ -1851,7 +1907,7 @@
       clearGrid(grid);
       renderMore(ext);
       empty.hidden = false;
-      emptyTitle.textContent = t("discover.errorLoad", "Could not load {source}", { source: meta.label });
+      emptyTitle.textContent = t("discover.errorLoad", "Could not load {source}", { source: externalSourceLabel(meta) });
       emptySub.textContent = ext.error;
       if (retryBtn) retryBtn.hidden = false;
       renderExternalInspector(src);
@@ -1920,7 +1976,7 @@
     if (!item) {
       empty.hidden = false;
       body.hidden = true;
-      empty.querySelector(".inspector-empty-title").textContent = meta ? meta.label : t("discover.discover", "Discover");
+      empty.querySelector(".inspector-empty-title").textContent = meta ? externalSourceLabel(meta) : t("discover.discover", "Discover");
       empty.querySelector("p").textContent = t("discover.selectToDownload", "Select any wallpaper to inspect details and download with 1 click.");
       return;
     }
@@ -1954,7 +2010,7 @@
       ? t(meta.noteKey, meta.note)
       : item.description || "";
     document.getElementById("ws-insp-id").textContent =
-      `${item.author || meta.label} · ${item.license || t("common.open", "Open")} · ${t("common.idValue", "ID: {id}", { id: item.id })}`;
+      `${item.author || externalSourceLabel(meta)} · ${item.license || t("common.open", "Open")} · ${t("common.idValue", "ID: {id}", { id: item.id })}`;
 
     const tagsEl = document.getElementById("ws-insp-tags");
     tagsEl.innerHTML = "";
@@ -1995,7 +2051,7 @@
     } else {
       subBtn.textContent = t("discover.downloadApply", "Download & Apply");
       hint.textContent = t("discover.hintDownloadsFrom", "Downloads from {source} ({license}).", {
-        source: meta.label,
+        source: externalSourceLabel(meta),
         license: item.license || t("common.openLicense", "Open License"),
       });
     }
@@ -4361,6 +4417,7 @@
     if (hiddenCard && hiddenDesc) {
       const hc = Number(state.settings.hiddenCount || 0);
       hiddenCard.hidden = hc <= 0;
+      hiddenDesc.dataset.i18nVars = JSON.stringify({ count: hc });
       hiddenDesc.textContent = hc === 1
         ? t("settings.hiddenCountOne", "{count} hidden wallpaper", { count: hc })
         : t("settings.hiddenCountMany", "{count} hidden wallpapers", { count: hc });
@@ -4629,7 +4686,7 @@
   function clockText(minute) {
     const at = new Date(2000, 0, 1, Math.floor(minute / 60), minute % 60);
     try {
-      return at.toLocaleTimeString(state.language || undefined, { hour: "2-digit", minute: "2-digit" });
+      return at.toLocaleTimeString(i18n.language || undefined, { hour: "2-digit", minute: "2-digit" });
     } catch (_) {
       return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
     }
@@ -4905,7 +4962,7 @@
       ? state.library.filter((w) => !query || w.title.toLowerCase().includes(query))
       : listWallpapers(pl.open);
     // Drawn again only when it would look different, so that the place in it is kept.
-    const look = JSON.stringify([pl.open, picking, shown.map((w) => [w.normKey, w.title, chosen.has(w.normKey)]), state.language]);
+    const look = JSON.stringify([pl.open, picking, shown.map((w) => [w.normKey, w.title, chosen.has(w.normKey)]), i18n.language]);
     if (grid.dataset.look === look) return;
     const samePlace = grid.dataset.place === `${pl.open}|${picking}|${query}` ? grid.scrollTop : 0;
     grid.dataset.look = look;
@@ -6564,7 +6621,9 @@
       }
 
       const bufSecs = Math.max(0, Number(tel.bufferSecs) || 0);
-      document.getElementById("net-buf-label").textContent = t("network.buffer", "Buffer: {seconds}s", { seconds: bufSecs.toFixed(1) });
+      const bufLabel = document.getElementById("net-buf-label");
+      bufLabel.dataset.i18nVars = JSON.stringify({ seconds: bufSecs.toFixed(1) });
+      bufLabel.textContent = t("network.buffer", "Buffer: {seconds}s", { seconds: bufSecs.toFixed(1) });
       const brTotal = (Number(tel.videoBitrateBps) || 0) + (Number(tel.audioBitrateBps) || 0);
       document.getElementById("net-bitrate-label").textContent = brTotal > 0
         ? `${(brTotal / 1_000_000).toFixed(1)} Mbps`

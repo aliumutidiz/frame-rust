@@ -337,7 +337,7 @@ impl UiApp {
             let broken: Vec<Value> = library
                 .broken
                 .iter()
-                .map(|b| json!({ "id": b.id, "error": b.error }))
+                .map(|b| json!({ "id": b.id, "error": crate::i18n::translate_backend_message(&self.settings.language, &b.error) }))
                 .collect();
             let ours: Vec<&str> = fonts::FAMILIES.iter().map(|(name, _)| *name).collect();
             let cities: Vec<&str> = cities::CITIES.iter().map(|(name, _)| *name).collect();

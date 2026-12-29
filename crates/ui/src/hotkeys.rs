@@ -73,7 +73,7 @@ pub struct GlobalHotkeys {
 impl GlobalHotkeys {
     /// Creates a hidden message-only window and registers `Ctrl+Alt+P`, `Ctrl+Alt+M`, and
     /// `Ctrl+Alt+N`. Individual conflicts with other apps are logged and skipped without failing.
-    pub fn register_default() -> Result<Self, String> {
+    pub fn register_default(_language: &str) -> Result<Self, String> {
         // SAFETY: `GetModuleHandleW(None)` retrieves the current executable's module handle.
         let hmodule = unsafe { GetModuleHandleW(None) }
             .map_err(|e| format!("GetModuleHandleW(hotkeys) failed: {e}"))?;
@@ -318,8 +318,8 @@ mod tests {
     fn own_shortcuts_are_held_reported_as_taken_and_dispatched() {
         let keys = vec!["Ctrl+Alt+Shift+F23".to_string()];
         let (Ok(mut first), Ok(mut second)) = (
-            GlobalHotkeys::register_default(),
-            GlobalHotkeys::register_default(),
+            GlobalHotkeys::register_default("en"),
+            GlobalHotkeys::register_default("en"),
         ) else {
             return;
         };
@@ -346,7 +346,7 @@ mod tests {
 
     #[test]
     fn global_hotkeys_register_poll_and_drop_cleanly() {
-        if let Ok(mut hk) = GlobalHotkeys::register_default() {
+        if let Ok(mut hk) = GlobalHotkeys::register_default("en") {
             assert!(hk.poll_actions().is_empty());
         }
     }

@@ -145,7 +145,7 @@ fn is_blocked(text: &str) -> bool {
 /// Renders the entry, keeping the user's disable markers from `previous`.
 fn render_entry(exe: &Path, previous: Option<&str>) -> String {
     let mut text = format!(
-        "{GROUP}\nType=Application\nName=frame-rust\nComment=Animated wallpaper manager\n\
+        "{GROUP}\nType=Application\nName=frame-rust\nComment=Animated wallpaper manager\nComment[vi]=Trình quản lý hình nền động\n\
          TryExec={}\nExec={}\nTerminal=false\nStartupNotify=false\n",
         format_try_exec(exe),
         format_autostart_command(exe)

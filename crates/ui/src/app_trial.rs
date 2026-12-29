@@ -598,6 +598,11 @@ impl UiApp {
                 && self.trial_downloading()
                 && let Some(session) = &self.session
             {
+                let mut progress = progress.clone();
+                progress.message = crate::i18n::translate_backend_message(
+                    &self.settings.language,
+                    &progress.message,
+                );
                 session.push_external_download_progress(&progress);
             }
         }

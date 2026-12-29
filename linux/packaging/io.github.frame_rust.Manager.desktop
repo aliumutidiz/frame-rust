@@ -2,11 +2,14 @@
 Type=Application
 Name=frame-rust
 GenericName=Live Wallpaper Manager
+GenericName[vi]=Trình quản lý hình nền động
 Comment=Browse and apply animated desktop wallpapers
+Comment[vi]=Duyệt và áp dụng hình nền động cho màn hình nền
 Exec=frame-rust
 Icon=io.github.frame_rust.Manager
 Terminal=false
 Categories=Utility;
 Keywords=wallpaper;live;animated;background;desktop;
+Keywords[vi]=hình nền;hình nền động;động;nền;màn hình nền;
 StartupNotify=true
 StartupWMClass=io.github.frame_rust.Manager

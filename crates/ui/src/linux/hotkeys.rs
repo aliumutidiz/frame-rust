@@ -83,7 +83,8 @@ impl GlobalHotkeys {
     /// Binds the default shortcuts on a background thread, which does all talking to the portal
     /// so that a stuck one never delays the caller. Fails only if no thread can be started; a
     /// desktop without the portal is logged once.
-    pub fn register_default() -> Result<Self, String> {
+    pub fn register_default(language: &str) -> Result<Self, String> {
+        let language = language.to_string();
         let session = Arc::new(Mutex::new(Session::default()));
         let queue = Queue::default();
         let worker_session = Arc::clone(&session);
@@ -91,7 +92,7 @@ impl GlobalHotkeys {
         std::thread::Builder::new()
             .name("frame-hotkeys".into())
             .spawn(move || {
-                if let Err(err) = serve(&worker_session, &worker_queue)
+                if let Err(err) = serve(&worker_session, &worker_queue, &language)
                     && !LOGGED_UNAVAILABLE.swap(true, Ordering::Relaxed)
                 {
                     tracing::warn!("global shortcuts are unavailable on this desktop: {err}");
@@ -129,7 +130,7 @@ impl Drop for GlobalHotkeys {
 }
 
 /// Connects, checks for the portal and runs the session until the connection closes.
-fn serve(session: &Mutex<Session>, queue: &Queue) -> zbus::Result<()> {
+fn serve(session: &Mutex<Session>, queue: &Queue, language: &str) -> zbus::Result<()> {
     let connection = zbus::blocking::connection::Builder::session()?
         .method_timeout(Duration::from_secs(3))
         .build()?;
@@ -241,8 +242,9 @@ fn run_session(
     let shortcuts: Vec<(&str, HashMap<&str, Value<'_>>)> = BINDINGS
         .iter()
         .map(|&(id, description, trigger, _)| {
+            let description = crate::i18n::translate_backend_message(language, description);
             let data = HashMap::from([
-                ("description", Value::from(description)),
+                ("description", Value::from(description.as_str())),
                 ("preferred_trigger", Value::from(trigger)),
             ]);
             (id, data)

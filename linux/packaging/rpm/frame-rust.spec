@@ -18,6 +18,7 @@ Name:           frame-rust
 Version:        @VERSION@
 Release:        1%{?dist}
 Summary:        Animated desktop wallpapers for Wayland (experimental)
+Summary(vi):    Hình nền động cho màn hình nền trên Wayland (thử nghiệm)
 
 # GPL-3.0-only is the program. Statically linked or embedded in it: the Symphonia decoders
 # (MPL-2.0) and the desktop widget fonts (OFL-1.1); see THIRD_PARTY_NOTICES.txt. The other
@@ -88,6 +89,14 @@ desktop icons.
 Includes the GNOME Shell extension that GNOME sessions need, and the KDE Plasma
 6 wallpaper plugin. The extension stays off until you enable it: log in again,
 then run "gnome-extensions enable %{ext_uuid}".
+
+%description -l vi
+Phát hình nền dạng cảnh, video, GIF, hình ảnh, Live2D, phát trực tuyến và web phía sau các
+biểu tượng trên màn hình nền.
+
+Kèm tiện ích mở rộng GNOME Shell mà phiên GNOME cần, và plugin hình nền KDE Plasma 6. Tiện
+ích mở rộng vẫn tắt cho đến khi bạn bật: đăng nhập lại, rồi chạy
+"gnome-extensions enable %{ext_uuid}".
 
 %prep
 %autosetup

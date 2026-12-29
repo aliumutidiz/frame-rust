@@ -33,7 +33,7 @@ use wry::{MemoryUsageLevel, WebViewBuilderExtWindows, WebViewExtWindows};
 
 use crate::catalog::{install_catalog_wallpaper, list_free_catalog};
 use crate::hotkeys::{GlobalHotkeys, HotkeyAction};
-use crate::i18n::{tr_fmt, tr_or};
+use crate::i18n::{tr_fmt, tr_or, translate_backend_message};
 use crate::instance::SingleInstanceGuard;
 use crate::ipc::{
     UiRequest, UiSettingsDto, UiStateSnapshot, UiToast, UiTrial, UiWallpaperItem,
@@ -509,10 +509,10 @@ impl UiSession {
         let _ = self.webview.evaluate_script(&script);
     }
 
-    fn push_youtube_done(&self, outcome: &YouTubeDownloadOutcome) {
+    fn push_youtube_done(&self, outcome: &YouTubeDownloadOutcome, language: &str) {
         let (ok, error) = match &outcome.result {
             Ok(_) => (true, None),
-            Err(err) => (false, Some(err.as_str())),
+            Err(err) => (false, Some(translate_backend_message(language, err))),
         };
         let payload = serde_json::json!({
             "ok": ok,
@@ -784,7 +784,7 @@ impl UiApp {
         let accent = read_windows_accent_palette();
 
         let hotkeys = if settings.global_hotkeys_enabled {
-            GlobalHotkeys::register_default().ok()
+            GlobalHotkeys::register_default(&settings.language).ok()
         } else {
             None
         };
@@ -1065,6 +1065,11 @@ impl UiApp {
                     tracing::warn!("steam workshop fetch failed: {err}");
                 }
                 if let Some(ref session) = self.session {
+                    let mut page_res = page_res.clone();
+                    if let Some(error) = page_res.error.take() {
+                        page_res.error =
+                            Some(translate_backend_message(&self.settings.language, &error));
+                    }
                     session.push_workshop_page(&page_res);
                 }
             }
@@ -1073,6 +1078,22 @@ impl UiApp {
                     tracing::warn!("external source `{}` failed: {err}", ext_res.source);
                 }
                 if let Some(ref session) = self.session {
+                    let mut ext_res = ext_res.clone();
+                    if let Some(error) = ext_res.error.take() {
+                        ext_res.error =
+                            Some(translate_backend_message(&self.settings.language, &error));
+                    }
+                    for item in &mut ext_res.items {
+                        let language = &self.settings.language;
+                        item.description = translate_backend_message(language, &item.description);
+                        item.author = translate_backend_message(language, &item.author);
+                        item.license = translate_backend_message(language, &item.license);
+                        item.tags = item
+                            .tags
+                            .iter()
+                            .map(|tag| translate_backend_message(language, tag))
+                            .collect();
+                    }
                     session.push_external_page(&ext_res);
                 }
             }
@@ -1085,7 +1106,10 @@ impl UiApp {
                 && let Some(ref session) = self.session
             {
                 for prog in latest_ext_prog.values() {
-                    session.push_external_download_progress(prog);
+                    let mut prog = prog.clone();
+                    prog.message =
+                        translate_backend_message(&self.settings.language, &prog.message);
+                    session.push_external_download_progress(&prog);
                 }
             }
             self.tick_trial();
@@ -1172,6 +1196,10 @@ impl UiApp {
             }
             while let Ok(yt_preview) = self.yt_probe_rx.try_recv() {
                 if let Some(ref session) = self.session {
+                    let yt_preview = yt_preview
+                        .as_ref()
+                        .map(|preview| preview.clone())
+                        .map_err(|error| translate_backend_message(&self.settings.language, error));
                     session.push_youtube_preview(&yt_preview);
                 }
             }
@@ -1182,7 +1210,9 @@ impl UiApp {
             if let Some(ref prog) = latest_yt_prog
                 && let Some(ref session) = self.session
             {
-                session.push_youtube_progress(prog);
+                let mut prog = prog.clone();
+                prog.message = translate_backend_message(&self.settings.language, &prog.message);
+                session.push_youtube_progress(&prog);
             }
             while let Ok(outcome) = self.yt_dl_rx.try_recv() {
                 self.yt_task_active = false;
@@ -1262,7 +1292,7 @@ impl UiApp {
                     }
                 };
                 if let Some(ref session) = self.session {
-                    session.push_youtube_done(&outcome);
+                    session.push_youtube_done(&outcome, &self.settings.language);
                 }
                 self.push_state_to_ui(Some(toast));
             }
@@ -1279,6 +1309,8 @@ impl UiApp {
             if let Some(prog) = latest_prog
                 && let Some(ref session) = self.session
             {
+                let mut prog = prog.clone();
+                prog.message = translate_backend_message(&self.settings.language, &prog.message);
                 session.push_update_progress(&prog);
             }
             while let Ok(dl_res) = self.install_update_rx.try_recv() {
@@ -1995,22 +2027,53 @@ impl UiApp {
         let Some(ref session) = self.session else {
             return;
         };
-        let toast = toast_with_save_error(toast, self.save_error.take());
+        let toast = toast_with_save_error(toast, self.save_error.take()).map(|mut toast| {
+            toast.message = translate_backend_message(&self.settings.language, &toast.message);
+            toast
+        });
+        let mut status = self.supervisor.status(&self.settings);
+        if let Some(error) = status.last_error.take() {
+            status.last_error = Some(translate_backend_message(&self.settings.language, &error));
+        }
+        let catalog = list_free_catalog(&installed_ids)
+            .into_iter()
+            .map(|mut item| {
+                let language = &self.settings.language;
+                item.title = translate_backend_message(language, &item.title);
+                item.author = translate_backend_message(language, &item.author);
+                item.description = translate_backend_message(language, &item.description);
+                item.tags = item
+                    .tags
+                    .iter()
+                    .map(|tag| translate_backend_message(language, tag))
+                    .collect();
+                item
+            })
+            .collect();
+        let library = self
+            .library
+            .iter()
+            .cloned()
+            .map(|mut item| {
+                item.title = translate_backend_message(&self.settings.language, &item.title);
+                item
+            })
+            .collect();
         let monitors = enumerate_monitors().unwrap_or_default();
         let installed_ids: BTreeSet<String> = self.library.iter().map(|w| w.id.clone()).collect();
         let snapshot = UiStateSnapshot {
-            library: self.library.clone(),
+            library,
             scanned_roots: self.scanned_roots.clone(),
             monitors: build_monitor_items(&monitors, &self.settings),
             settings: UiSettingsDto::from(&self.settings),
-            status: self.supervisor.status(&self.settings),
+            status,
             accent: self.accent.clone(),
             config_path: self.config_path.to_string_lossy().into_owned(),
             app_version: CURRENT_VERSION.to_string(),
             we_installed: self.we_installed,
             is_portable_install: is_portable_install(),
             widgets_hint: self.points_out_widgets(),
-            catalog: list_free_catalog(&installed_ids),
+            catalog,
             update_info: self.latest_update.clone(),
             toast,
         };
@@ -4219,7 +4282,7 @@ impl UiApp {
     fn sync_global_hotkeys(&mut self) {
         if self.settings.global_hotkeys_enabled {
             if self.hotkeys.is_none() {
-                self.hotkeys = GlobalHotkeys::register_default().ok();
+                self.hotkeys = GlobalHotkeys::register_default(&self.settings.language).ok();
             }
         } else {
             self.hotkeys = None;

@@ -1,5 +1,6 @@
 [Desktop Entry]
 Type=Application
 Name=frame-rust wallpaper
+Name[vi]=Hình nền frame-rust
 NoDisplay=true
 Exec=frame-tools

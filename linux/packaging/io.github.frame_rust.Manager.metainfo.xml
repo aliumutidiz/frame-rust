@@ -5,11 +5,17 @@
   <project_license>GPL-3.0-only</project_license>
   <name>frame-rust</name>
   <summary>Animated desktop wallpapers</summary>
+  <summary xml:lang="vi">Hình nền động cho màn hình nền</summary>
   <description>
     <p>
       frame-rust plays scene, video, GIF, image and Live2D wallpapers behind the desktop
       icons on Wayland. Linux support is experimental. On GNOME the bundled Shell extension
       must be enabled, after logging out and back in once.
+    </p>
+    <p xml:lang="vi">
+      frame-rust phát hình nền dạng cảnh, video, GIF, hình ảnh và Live2D phía sau các biểu
+      tượng trên màn hình nền trong Wayland. Hỗ trợ Linux đang ở giai đoạn thử nghiệm. Trên
+      GNOME, cần bật tiện ích mở rộng Shell đi kèm, sau khi đăng xuất rồi đăng nhập lại một lần.
     </p>
   </description>
   <launchable type="desktop-id">io.github.frame_rust.Manager.desktop</launchable>
