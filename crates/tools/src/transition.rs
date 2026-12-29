@@ -22,6 +22,10 @@ pub(crate) struct Transition {
 
 #[cfg(windows)]
 impl Transition {
+    pub(crate) fn active(&self) -> bool {
+        !self.stills.is_empty()
+    }
+
     /// Puts the old picture into every window of `host` that has one.
     pub(crate) fn show(args: &[String], host: &DesktopHost) -> Self {
         use frame_desktop_host::transition::WindowPicture;

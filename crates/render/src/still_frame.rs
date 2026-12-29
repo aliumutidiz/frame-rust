@@ -178,6 +178,20 @@ impl StillFrame {
 }
 
 impl StillFrame {
+    /// Change the opacity of a desktop switch overlay on the owning thread.
+    pub fn set_opacity(&self, value: f32) -> Result<()> {
+        let update = || -> windows::core::Result<()> {
+            // SAFETY: The effect and visual belong to the same composition device.
+            unsafe {
+                let effect = self.device.CreateEffectGroup()?;
+                effect.SetOpacity2(value.clamp(0.0, 1.0))?;
+                self.visual.SetEffect(&effect)?;
+                self.device.Commit()
+            }
+        };
+        update().map_err(|e| RenderError::SurfaceCreation(format!("opacity: {e}")))
+    }
+
     /// Lets the picture dissolve over `seconds`, showing what the window draws under it. The
     /// compositor runs the animation; drop the picture once it is over.
     ///
