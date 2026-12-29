@@ -15,6 +15,8 @@
 //!   - `Live2D`: off-screen render via `frame-tools render-live2d`, falling back to preview.
 //!   - `Web` / `Application` / `Other`: uses `project.json` preview image.
 
+mod virtual_desktops;
+
 use std::collections::BTreeMap;
 use std::fs;
 use std::os::windows::process::CommandExt;
@@ -59,6 +61,8 @@ const MAX_LOCKSCREEN_BACKUP_BYTES: u64 = 32 * 1024 * 1024;
 pub struct StaticWallpaperBackup {
     /// Whether the original static desktop wallpaper has been captured before modification.
     pub desktop_saved: bool,
+    /// A Task View update may need restoring, including after a partial failure.
+    pub task_view_saved: bool,
     /// Original `DESKTOP_WALLPAPER_POSITION` enum discriminant.
     pub desktop_position: Option<i32>,
     /// Global fallback path from `SPI_GETDESKWALLPAPER`.
@@ -103,9 +107,6 @@ impl StaticWallpaperBackup {
         let tmp = path.with_extension("json.tmp");
         fs::write(&tmp, json)
             .map_err(|e| format!("failed to write temp backup `{}`: {e}", tmp.display()))?;
-        if path.exists() {
-            let _ = fs::remove_file(path);
-        }
         fs::rename(&tmp, path)
             .map_err(|e| format!("failed to commit backup `{}`: {e}", path.display()))?;
         Ok(())
@@ -867,10 +868,10 @@ fn ensure_desktop_backup(
     dw: Option<&IDesktopWallpaper>,
     backup_path: &Path,
     sync_dir: &Path,
-) -> StaticWallpaperBackup {
+) -> Result<StaticWallpaperBackup, String> {
     let mut backup = StaticWallpaperBackup::load_or_default(backup_path);
     if backup.desktop_saved {
-        return backup;
+        return Ok(backup);
     }
 
     backup.desktop_monitors.clear();
@@ -918,8 +919,8 @@ fn ensure_desktop_backup(
     }
 
     backup.desktop_saved = true;
-    let _ = backup.save(backup_path);
-    backup
+    backup.save(backup_path)?;
+    Ok(backup)
 }
 
 fn find_desktop_wallpaper_monitor_id(dw: &IDesktopWallpaper, monitor_key: &str) -> Option<String> {
@@ -960,6 +961,39 @@ fn find_desktop_wallpaper_monitor_id(dw: &IDesktopWallpaper, monitor_key: &str) 
     None
 }
 
+fn sync_virtual_desktops(
+    dw: &IDesktopWallpaper,
+    mut backup: StaticWallpaperBackup,
+    backup_path: &Path,
+    target: &Path,
+    cache: &Path,
+) -> Result<(), String> {
+    // Task View accepts one picture per desktop. Never flatten a multi-monitor layout.
+    // SAFETY: dw is a live COM object on the sync STA.
+    if unsafe { dw.GetMonitorDevicePathCount() }.ok() != Some(1)
+        || backup.desktop_monitors.len() > 1
+    {
+        return Ok(());
+    }
+    let Some(original) = backup
+        .desktop_global_path
+        .as_deref()
+        .filter(|p| p.is_file())
+    else {
+        return Ok(());
+    };
+    if let Some(apply) =
+        virtual_desktops::plan(original, target, cache).map_err(|e| e.to_string())?
+    {
+        if !backup.task_view_saved {
+            backup.task_view_saved = true;
+            backup.save(backup_path)?;
+        }
+        apply().map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn apply_desktop_wallpaper(
     monitor_key: &str,
     image_path: &Path,
@@ -972,8 +1006,14 @@ fn apply_desktop_wallpaper(
 
     match create_desktop_wallpaper_com() {
         Ok(dw) => {
-            let _ = ensure_desktop_backup(Some(&dw), backup_path, sync_dir);
+            let backup = ensure_desktop_backup(Some(&dw), backup_path, sync_dir)?;
             let apply_all = monitor_key == "default" || display_mode != "per_monitor";
+            let sync_task_view = || {
+                if let Err(err) = sync_virtual_desktops(&dw, backup, backup_path, &clean, sync_dir)
+                {
+                    tracing::debug!("Task View wallpaper sync unavailable: {err}");
+                }
+            };
             if apply_all {
                 let desired_pos = if display_mode.eq_ignore_ascii_case("span") {
                     DWPOS_SPAN
@@ -985,6 +1025,7 @@ fn apply_desktop_wallpaper(
                 // SAFETY: Null monitor ID sets all monitors; `wide_path` is NUL-terminated UTF-16.
                 unsafe { dw.SetWallpaper(PCWSTR::null(), PCWSTR(wide_path.as_ptr())) }
                     .map_err(|e| format!("IDesktopWallpaper::SetWallpaper(all) failed: {e}"))?;
+                sync_task_view();
                 return Ok(());
             }
 
@@ -1003,17 +1044,20 @@ fn apply_desktop_wallpaper(
                     .map_err(|e| {
                     format!("IDesktopWallpaper::SetWallpaper({monitor_key}) failed: {e}")
                 })?;
+                sync_task_view();
                 return Ok(());
             }
 
             // If monitor ID could not be matched (e.g. disconnected display), set all monitors cleanly.
             // SAFETY: Null monitor ID applies globally; `wide_path` is NUL-terminated UTF-16.
             unsafe { dw.SetWallpaper(PCWSTR::null(), PCWSTR(wide_path.as_ptr())) }
-                .map_err(|e| format!("IDesktopWallpaper::SetWallpaper(fallback) failed: {e}"))
+                .map_err(|e| format!("IDesktopWallpaper::SetWallpaper(fallback) failed: {e}"))?;
+            sync_task_view();
+            Ok(())
         }
         Err(com_err) => {
             tracing::debug!("{com_err}; falling back to SystemParametersInfoW");
-            let _ = ensure_desktop_backup(None, backup_path, sync_dir);
+            ensure_desktop_backup(None, backup_path, sync_dir)?;
             set_spi_desktop_wallpaper(&clean)
         }
     }
@@ -1054,12 +1098,26 @@ fn restore_desktop_wallpaper(backup_path: &Path) -> Result<(), String> {
         set_spi_desktop_wallpaper(global_wp)?;
     }
 
+    if backup.task_view_saved {
+        let original = backup
+            .desktop_global_path
+            .as_deref()
+            .filter(|p| p.is_file())
+            .ok_or("missing original Task View picture")?;
+        let cache = static_sync_dir();
+        if let Some(restore) =
+            virtual_desktops::plan(original, original, &cache).map_err(|e| e.to_string())?
+        {
+            restore().map_err(|e| format!("Task View restore failed: {e}"))?;
+        }
+        backup.task_view_saved = false;
+    }
+
     backup.desktop_saved = false;
     backup.desktop_position = None;
     backup.desktop_global_path = None;
     backup.desktop_monitors.clear();
-    let _ = backup.save(backup_path);
-    Ok(())
+    backup.save(backup_path)
 }
 
 fn await_async_operation<T>(op: IAsyncOperation<T>, timeout: Duration) -> Result<T, String>
@@ -1218,6 +1276,7 @@ mod tests {
 
         let mut backup = StaticWallpaperBackup {
             desktop_saved: true,
+            task_view_saved: true,
             desktop_position: Some(DWPOS_FILL.0),
             desktop_global_path: Some(PathBuf::from(r"C:\Windows\Web\Wallpaper\Windows\img0.jpg")),
             desktop_monitors: BTreeMap::new(),
