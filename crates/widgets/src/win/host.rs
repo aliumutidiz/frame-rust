@@ -345,6 +345,14 @@ fn menu_texts(language: &str) -> Menu {
                 "Retirer le widget",
                 "Ouvrir frame-rust",
             ),
+            "vi" => (
+                "Khoá",
+                "Mở khoá",
+                "Luôn ở trên cùng",
+                "Kích thước",
+                "Gỡ widget",
+                "Mở frame-rust",
+            ),
             "ar" => (
                 "قفل",
                 "إلغاء القفل",

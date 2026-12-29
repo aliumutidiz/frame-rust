@@ -60,6 +60,7 @@ pub fn names(language: &str) -> Names {
         "tr" => "tr-TR",
         "es" => "es-ES",
         "fr" => "fr-FR",
+        "vi" => "vi-VN",
         "ru" => "ru-RU",
         "zh" => "zh-CN",
         "ar" => "ar-SA",
@@ -590,6 +591,7 @@ mod tests {
             ("tr", "Pazartesi", "Aralık"),
             ("es", "lunes", "diciembre"),
             ("fr", "lundi", "décembre"),
+            ("vi", "Thứ Hai", "Tháng Mười Hai"),
             ("ru", "понедельник", "декабрь"),
             ("zh-CN", "星期一", "十二月"),
         ] {

@@ -125,7 +125,7 @@ Only for its scenes and the Steam Workshop: their stock shaders and your subscri
 
 Not every scene looks exactly as it does in Wallpaper Engine. Some effects, custom shaders and lighting cases differ, and 3D shadows and ambient occlusion are simplified. Live2D means Cubism 3 to 5. If a wallpaper looks wrong, [open an issue](https://github.com/aliumutidiz/frame-rust/issues) with its Workshop ID and a screenshot; most fixes started that way.
 
-The interface speaks English, Turkish, Spanish, French, Arabic, Persian, Russian and Simplified Chinese.
+The interface speaks English, Turkish, Spanish, French, Vietnamese, Arabic, Persian, Russian and Simplified Chinese.
 
 ## The people behind it
 

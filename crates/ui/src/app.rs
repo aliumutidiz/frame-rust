@@ -647,6 +647,7 @@ fn language_from_windows_lang_id(lang_id: u16) -> &'static str {
         0x0001 => "ar",
         0x0029 => "fa",
         0x000c => "fr",
+        0x002a => "vi",
         0x0019 => "ru",
         _ => "en",
     }
@@ -674,6 +675,7 @@ fn language_from_locale(var: impl Fn(&str) -> Option<String>) -> &'static str {
             Some("tr") => return "tr",
             Some("fa") => return "fa",
             Some("fr") => return "fr",
+            Some("vi") => return "vi",
             Some("ru") => return "ru",
             Some("en" | "C" | "POSIX") => return "en",
             _ => {}
@@ -2139,6 +2141,7 @@ impl UiApp {
                     "ar" => "ar",
                     "fa" => "fa",
                     "fr" => "fr",
+                    "vi" => "vi",
                     "ru" => "ru",
                     _ => "en",
                 }
@@ -5047,6 +5050,7 @@ mod tests {
         assert_eq!(of(&[("LANG", "ru_RU.UTF-8")]), "ru");
         assert_eq!(of(&[("LANG", "fr_FR.UTF-8")]), "fr");
         assert_eq!(of(&[("LANG", "fr_CH.UTF-8")]), "fr");
+        assert_eq!(of(&[("LANG", "vi_VN.UTF-8")]), "vi");
         assert_eq!(
             of(&[("LANG", "en_US.UTF-8"), ("LANGUAGE", "de:zh_CN")]),
             "zh-CN"
@@ -5068,6 +5072,7 @@ mod tests {
         assert_eq!(language_from_windows_lang_id(0x040c), "fr"); // French (France)
         assert_eq!(language_from_windows_lang_id(0x100c), "fr"); // French (Switzerland)
         assert_eq!(language_from_windows_lang_id(0x0c0c), "fr"); // French (Canada)
+        assert_eq!(language_from_windows_lang_id(0x042a), "vi"); // Vietnamese (Vietnam)
         assert_eq!(language_from_windows_lang_id(0x0419), "ru"); // Russian (Russia)
         assert_eq!(language_from_windows_lang_id(0x0409), "en"); // English (US)
         assert_eq!(language_from_windows_lang_id(0x0411), "en"); // Japanese

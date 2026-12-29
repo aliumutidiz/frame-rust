@@ -116,6 +116,9 @@ pub const FA_JSON: &str = include_str!("../assets/i18n/fa.json");
 /// Embedded French translation catalog (served only when `fr` is selected).
 pub const FR_JSON: &str = include_str!("../assets/i18n/fr.json");
 
+/// Embedded Vietnamese translation catalog (served only when `vi` is selected).
+pub const VI_JSON: &str = include_str!("../assets/i18n/vi.json");
+
 /// Embedded Russian translation catalog (served only when `ru` is selected).
 pub const RU_JSON: &str = include_str!("../assets/i18n/ru.json");
 
@@ -224,6 +227,9 @@ pub fn serve_ui_request(
         }
         "i18n/fr.json" if language == "fr" => {
             text_response(StatusCode::OK, "application/json; charset=utf-8", FR_JSON)
+        }
+        "i18n/vi.json" if language == "vi" => {
+            text_response(StatusCode::OK, "application/json; charset=utf-8", VI_JSON)
         }
         "i18n/ru.json" if language == "ru" => {
             text_response(StatusCode::OK, "application/json; charset=utf-8", RU_JSON)

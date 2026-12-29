@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(state, SetupState::Outdated);
         assert!(state.shows_wallpapers());
         assert_eq!(failure_text(state), None);
-        for language in ["tr", "zh-CN", "fa", "fr"] {
+        for language in ["tr", "zh-CN", "fa", "fr", "vi"] {
             assert!(crate::i18n::tr(language, "setup.outdated").is_some());
         }
         assert!(include_str!("../../assets/app.js").contains("outdated: [\"setup.outdated\""));
@@ -467,7 +467,7 @@ mod tests {
             Error,
         ] {
             let (key, english) = failure_text(state).unwrap();
-            for language in ["tr", "zh-CN", "fa", "fr"] {
+            for language in ["tr", "zh-CN", "fa", "fr", "vi"] {
                 let text = crate::i18n::tr(language, key);
                 assert!(text.is_some_and(|t| t != english), "{language} {key}");
             }

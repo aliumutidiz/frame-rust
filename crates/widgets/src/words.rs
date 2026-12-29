@@ -1,7 +1,7 @@
 //! The words built-in widgets show, in the app's languages: `{word.memory}`.
 
-/// Key, then English, Turkish, Spanish, Russian, Chinese, Arabic, Persian and French.
-const WORDS: &[(&str, [&str; 8])] = &[
+/// Key, then English, Turkish, Spanish, Russian, Chinese, Arabic, Persian, French and Vietnamese.
+const WORDS: &[(&str, [&str; 9])] = &[
     (
         "processor",
         [
@@ -12,7 +12,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "处理器",
             "المعالج",
             "پردازنده",
-            "Processeur",
+            "Processeur", "Bộ xử lý",
         ],
     ),
     (
@@ -25,7 +25,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "内存",
             "الذاكرة",
             "حافظه",
-            "Mémoire",
+            "Mémoire", "Bộ nhớ",
         ],
     ),
     (
@@ -38,7 +38,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "显卡",
             "الرسومات",
             "گرافیک",
-            "Graphismes",
+            "Graphismes", "Đồ hoạ",
         ],
     ),
     (
@@ -51,7 +51,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "磁盘",
             "القرص",
             "دیسک",
-            "Disque",
+            "Disque", "Ổ đĩa",
         ],
     ),
     (
@@ -64,7 +64,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "可用",
             "متاح",
             "آزاد",
-            "libre",
+            "libre", "trống",
         ],
     ),
     (
@@ -77,7 +77,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "已用",
             "مستخدم",
             "پر",
-            "utilisé",
+            "utilisé", "đã dùng",
         ],
     ),
     (
@@ -90,7 +90,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "网络",
             "الشبكة",
             "شبکه",
-            "Réseau",
+            "Réseau", "Mạng",
         ],
     ),
     (
@@ -103,7 +103,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "下载",
             "تنزيل",
             "دانلود",
-            "Réception",
+            "Réception", "Tải xuống",
         ],
     ),
     (
@@ -116,7 +116,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "上传",
             "رفع",
             "آپلود",
-            "Envoi",
+            "Envoi", "Tải lên",
         ],
     ),
     (
@@ -129,7 +129,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "电池",
             "البطارية",
             "باتری",
-            "Batterie",
+            "Batterie", "Pin",
         ],
     ),
     (
@@ -142,7 +142,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "充电中",
             "قيد الشحن",
             "در حال شارژ",
-            "En charge",
+            "En charge", "Đang sạc",
         ],
     ),
     (
@@ -155,7 +155,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "无电池",
             "لا بطارية",
             "بدون باتری",
-            "Sans batterie",
+            "Sans batterie", "Không có pin",
         ],
     ),
     (
@@ -168,7 +168,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "已运行",
             "مدة التشغيل",
             "مدت روشن بودن",
-            "Allumé depuis",
+            "Allumé depuis", "Đã chạy",
         ],
     ),
     (
@@ -181,7 +181,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "没有播放",
             "لا شيء يعمل",
             "چیزی پخش نمی‌شود",
-            "Rien en lecture",
+            "Rien en lecture", "Không phát gì",
         ],
     ),
     (
@@ -194,7 +194,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "播放中",
             "قيد التشغيل",
             "در حال پخش",
-            "En lecture",
+            "En lecture", "Đang phát",
         ],
     ),
     (
@@ -207,12 +207,12 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "已暂停",
             "متوقف",
             "مکث",
-            "En pause",
+            "En pause", "Đã tạm dừng",
         ],
     ),
     (
         "days",
-        ["days", "gün", "días", "дней", "天", "يوم", "روز", "jours"],
+        ["days", "gün", "días", "дней", "天", "يوم", "روز", "jours", "ngày"],
     ),
     (
         "hours",
@@ -224,7 +224,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "小时",
             "ساعة",
             "ساعت",
-            "heures",
+            "heures", "giờ",
         ],
     ),
     (
@@ -237,7 +237,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "分钟",
             "دقيقة",
             "دقیقه",
-            "minutes",
+            "minutes", "phút",
         ],
     ),
     (
@@ -250,7 +250,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "今天",
             "اليوم",
             "امروز",
-            "Aujourd’hui",
+            "Aujourd’hui", "Hôm nay",
         ],
     ),
     (
@@ -263,7 +263,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "本周",
             "الأسبوع",
             "هفته",
-            "Semaine",
+            "Semaine", "Tuần",
         ],
     ),
     (
@@ -276,20 +276,20 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "本月",
             "الشهر",
             "ماه",
-            "Mois",
+            "Mois", "Tháng",
         ],
     ),
     (
         "year",
-        ["Year", "Yıl", "Año", "Год", "今年", "السنة", "سال", "Année"],
+        ["Year", "Yıl", "Año", "Год", "今年", "السنة", "سال", "Année", "Năm"],
     ),
     (
         "day",
-        ["Day", "Gün", "Día", "День", "日", "يوم", "روز", "Jour"],
+        ["Day", "Gün", "Día", "День", "日", "يوم", "روز", "Jour", "Ngày"],
     ),
     (
         "until",
-        ["until", "kaldı", "para", "до", "距离", "حتى", "تا", "avant"],
+        ["until", "kaldı", "para", "до", "距离", "حتى", "تا", "avant", "còn"],
     ),
     (
         "newYear",
@@ -301,7 +301,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "新年",
             "رأس السنة",
             "سال نو",
-            "Nouvel An",
+            "Nouvel An", "Năm mới",
         ],
     ),
     (
@@ -314,7 +314,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "体感",
             "المحسوسة",
             "احساس",
-            "Ressenti",
+            "Ressenti", "Cảm giác như",
         ],
     ),
     (
@@ -327,7 +327,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "湿度",
             "الرطوبة",
             "رطوبت",
-            "Humidité",
+            "Humidité", "Độ ẩm",
         ],
     ),
     (
@@ -340,7 +340,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "风速",
             "الرياح",
             "باد",
-            "Vent",
+            "Vent", "Gió",
         ],
     ),
     (
@@ -353,7 +353,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "日出",
             "الشروق",
             "طلوع",
-            "Lever du soleil",
+            "Lever du soleil", "Mặt trời mọc",
         ],
     ),
     (
@@ -366,12 +366,12 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "日落",
             "الغروب",
             "غروب",
-            "Coucher du soleil",
+            "Coucher du soleil", "Mặt trời lặn",
         ],
     ),
     (
         "moon",
-        ["Moon", "Ay", "Luna", "Луна", "月亮", "القمر", "ماه", "Lune"],
+        ["Moon", "Ay", "Luna", "Луна", "月亮", "القمر", "ماه", "Lune", "Mặt trăng"],
     ),
     (
         "total",
@@ -383,7 +383,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "总计",
             "المجموع",
             "مجموع",
-            "Total",
+            "Total", "Tổng",
         ],
     ),
     (
@@ -396,7 +396,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "正在获取天气",
             "بانتظار الطقس",
             "در انتظار آب‌وهوا",
-            "En attente de la météo",
+            "En attente de la météo", "Đang chờ thời tiết",
         ],
     ),
     (
@@ -409,7 +409,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "晴",
             "صافٍ",
             "صاف",
-            "Dégagé",
+            "Dégagé", "Trời quang",
         ],
     ),
     (
@@ -422,7 +422,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "多云",
             "غائم جزئيًا",
             "نیمه‌ابری",
-            "Partiellement nuageux",
+            "Partiellement nuageux", "Ít mây",
         ],
     ),
     (
@@ -435,7 +435,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "阴",
             "غائم",
             "ابری",
-            "Nuageux",
+            "Nuageux", "Nhiều mây",
         ],
     ),
     (
@@ -448,7 +448,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "雾",
             "ضباب",
             "مه",
-            "Brouillard",
+            "Brouillard", "Sương mù",
         ],
     ),
     (
@@ -461,7 +461,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "毛毛雨",
             "رذاذ",
             "نم‌نم باران",
-            "Bruine",
+            "Bruine", "Mưa phùn",
         ],
     ),
     (
@@ -474,13 +474,13 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "雨",
             "مطر",
             "باران",
-            "Pluie",
+            "Pluie", "Mưa",
         ],
     ),
     (
         "snow",
         [
-            "Snow", "Karlı", "Nieve", "Снег", "雪", "ثلج", "برف", "Neige",
+            "Snow", "Karlı", "Nieve", "Снег", "雪", "ثلج", "برف", "Neige", "Tuyết",
         ],
     ),
     (
@@ -493,7 +493,7 @@ const WORDS: &[(&str, [&str; 8])] = &[
             "雷暴",
             "عاصفة رعدية",
             "رعدوبرق",
-            "Orage",
+            "Orage", "Giông bão",
         ],
     ),
 ];
@@ -509,6 +509,7 @@ pub fn word(language: &str, key: &str) -> Option<&'static str> {
         "ar" => 5,
         "fa" => 6,
         "fr" => 7,
+        "vi" => 8,
         _ => 0,
     };
     WORDS
@@ -527,6 +528,8 @@ mod tests {
         assert_eq!(word("zh-CN", "rain"), Some("雨"));
         assert_eq!(word("fr", "memory"), Some("Mémoire"));
         assert_eq!(word("fr-CH", "rain"), Some("Pluie"));
+        assert_eq!(word("vi", "memory"), Some("Bộ nhớ"));
+        assert_eq!(word("vi-VN", "rain"), Some("Mưa"));
         assert_eq!(word("de-DE", "rain"), Some("Rain"));
         assert_eq!(word("tr", "nonsense"), None);
     }
