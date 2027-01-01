@@ -1179,15 +1179,43 @@ impl AppSettings {
         (eff_vol, eff_muted)
     }
 
-    /// Whether `other` differs in nothing but the master volume and mute.
+    /// Whether a wallpaper that runs with `before` can go on with these settings: the master
+    /// volume and mute and the rules for pausing and silence reach it while it runs, and the
+    /// others named here are for the app alone. A setting that is not named starts it again.
     #[must_use]
-    pub fn same_but_for_sound(&self, other: &Self) -> bool {
-        let other = Self {
+    pub fn same_for_running_wallpapers(&self, before: &Self) -> bool {
+        let before = Self {
             master_volume: self.master_volume,
             muted: self.muted,
-            ..other.clone()
+            pause_on_fullscreen: self.pause_on_fullscreen,
+            pause_on_maximized: self.pause_on_maximized,
+            pause_on_focus: self.pause_on_focus,
+            pause_all_displays: self.pause_all_displays,
+            pause_on_battery_saver: self.pause_on_battery_saver,
+            pause_on_energy_saver: self.pause_on_energy_saver,
+            pause_on_battery: self.pause_on_battery,
+            mute_on_other_audio: self.mute_on_other_audio,
+            mute_on_fullscreen: self.mute_on_fullscreen,
+            mute_on_maximized: self.mute_on_maximized,
+            resume_audio_minutes: self.resume_audio_minutes,
+            app_rules: self.app_rules.clone(),
+            smooth_transition: self.smooth_transition,
+            global_hotkeys_enabled: self.global_hotkeys_enabled,
+            close_to_tray: self.close_to_tray,
+            hide_desktop_icons_minutes: self.hide_desktop_icons_minutes,
+            hide_taskbar_when_idle: self.hide_taskbar_when_idle,
+            start_with_windows: self.start_with_windows,
+            sync_windows_wallpaper: self.sync_windows_wallpaper,
+            sync_windows_lockscreen: self.sync_windows_lockscreen,
+            check_for_updates: self.check_for_updates,
+            playlist_interval_minutes: self.playlist_interval_minutes,
+            playlist_favorites_only: self.playlist_favorites_only,
+            playlist_shuffle: self.playlist_shuffle,
+            extra_library_dirs: self.extra_library_dirs.clone(),
+            steam_profile: self.steam_profile.clone(),
+            ..before.clone()
         };
-        *self == other
+        *self == before
     }
 
     /// Returns the saved per-wallpaper alignment & playback speed override (default
@@ -1753,17 +1781,57 @@ mod tests {
     }
 
     #[test]
-    fn only_volume_and_mute_reach_a_running_wallpaper() {
+    fn a_running_wallpaper_goes_on_unless_it_needs_the_change() {
         let before = AppSettings::default();
-        let mut after = AppSettings {
+        let after = AppSettings {
             master_volume: 10,
             muted: true,
+            pause_on_fullscreen: !before.pause_on_fullscreen,
+            pause_on_maximized: !before.pause_on_maximized,
+            pause_on_focus: !before.pause_on_focus,
+            pause_all_displays: !before.pause_all_displays,
+            pause_on_battery_saver: !before.pause_on_battery_saver,
+            pause_on_energy_saver: !before.pause_on_energy_saver,
+            pause_on_battery: !before.pause_on_battery,
+            mute_on_other_audio: !before.mute_on_other_audio,
+            mute_on_fullscreen: !before.mute_on_fullscreen,
+            mute_on_maximized: !before.mute_on_maximized,
+            resume_audio_minutes: 5,
+            app_rules: vec![AppRule {
+                exe_name: "obs64.exe".into(),
+                action: AppRuleAction::KeepRunning,
+            }],
+            smooth_transition: !before.smooth_transition,
+            global_hotkeys_enabled: !before.global_hotkeys_enabled,
+            close_to_tray: !before.close_to_tray,
+            hide_desktop_icons_minutes: 5,
+            hide_taskbar_when_idle: !before.hide_taskbar_when_idle,
+            start_with_windows: !before.start_with_windows,
+            sync_windows_wallpaper: !before.sync_windows_wallpaper,
+            sync_windows_lockscreen: !before.sync_windows_lockscreen,
+            check_for_updates: !before.check_for_updates,
+            playlist_interval_minutes: 30,
+            playlist_favorites_only: !before.playlist_favorites_only,
+            playlist_shuffle: !before.playlist_shuffle,
+            extra_library_dirs: vec![PathBuf::from("wallpapers")],
+            steam_profile: "https://steamcommunity.com/id/someone".into(),
             ..before.clone()
         };
-        assert!(after.same_but_for_sound(&before));
-        // Workers read the other sound settings when they start.
-        after.mute_on_other_audio = !before.mute_on_other_audio;
-        assert!(!after.same_but_for_sound(&before));
+        assert!(after.same_for_running_wallpapers(&before));
+
+        // Workers read these when they start.
+        let needed: [fn(&mut AppSettings); 5] = [
+            |s| s.target_fps += 1,
+            |s| s.pause_free_memory = !s.pause_free_memory,
+            |s| s.high_perf_gpu = !s.high_perf_gpu,
+            |s| s.language = "tr".into(),
+            |s| s.we_assets_override = Some(PathBuf::from("assets")),
+        ];
+        for (i, change) in needed.into_iter().enumerate() {
+            let mut after = after.clone();
+            change(&mut after);
+            assert!(!after.same_for_running_wallpapers(&before), "change {i}");
+        }
     }
 
     #[test]

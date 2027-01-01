@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::mem::size_of;
 #[cfg(windows)]
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 #[cfg(windows)]
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND, LPARAM, RECT};
@@ -140,6 +141,12 @@ impl PausePolicy {
             app_rules: Vec::new(),
         }
     }
+}
+
+/// The rules that replace those of the running host, until it takes them.
+pub(crate) fn new_policy() -> MutexGuard<'static, Option<PausePolicy>> {
+    static NEW_POLICY: Mutex<Option<PausePolicy>> = Mutex::new(None);
+    NEW_POLICY.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Reason a monitor is currently paused (or active).

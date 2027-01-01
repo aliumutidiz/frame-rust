@@ -35,8 +35,9 @@ use crate::monitor::{
     enumerate_monitors,
 };
 use crate::pause::{
-    PauseReason, describe_covering_window, evaluate_app_rule_mute, evaluate_pause_states,
-    evaluate_window_mute, sample_focused_app, sample_live_pause_signals,
+    PausePolicy, PauseReason, describe_covering_window, evaluate_app_rule_mute,
+    evaluate_pause_states, evaluate_window_mute, new_policy, sample_focused_app,
+    sample_live_pause_signals,
 };
 use crate::raii::{
     FrameTimer, OwnedHwnd, PowerNotifyGuard, WindowClassGuard, WtsSessionNotifyGuard, to_wide_null,
@@ -52,7 +53,7 @@ const GUID_ENERGY_SAVER_STATUS: GUID = GUID::from_u128(0x550E_8400_E29B_41D4_A71
 
 static OBSERVER_CLASS_COUNTER: AtomicUsize = AtomicUsize::new(1);
 
-/// The pause by the user, and the thread to wake for it.
+/// The pause by the user, and the thread to wake for it and for new rules.
 static MANUAL_PAUSE: AtomicBool = AtomicBool::new(false);
 static HOST_THREAD: AtomicU32 = AtomicU32::new(0);
 
@@ -397,7 +398,7 @@ impl DesktopHost {
     /// Sleeps efficiently in the OS kernel until either a Win32 message arrives
     /// or `timeout_ms` elapses (zero busy-spinning when paused or pacing frames).
     pub fn wait_for_events(&self, timeout_ms: u32) {
-        if self.manual_pause_pending() {
+        if self.user_change_pending() {
             return;
         }
         // SAFETY: Waiting on zero kernel handles with `QS_ALLINPUT` yields the CPU cleanly
@@ -464,7 +465,7 @@ impl DesktopHost {
         }
 
         let power_dirty = self.flags.power_changed.swap(false, Ordering::AcqRel);
-        if check_pause_now || power_dirty || self.manual_pause_pending() {
+        if check_pause_now || power_dirty || self.user_change_pending() {
             self.refresh_pause_states();
             if !self.config.synthetic_host {
                 // Explorer can move its desktop window after our `WM_DISPLAYCHANGE` was handled.
@@ -600,6 +601,16 @@ impl DesktopHost {
     /// Pauses or resumes the wallpapers of this process for the user, from any thread.
     pub fn set_manual_pause(paused: bool) {
         MANUAL_PAUSE.store(paused, Ordering::Release);
+        Self::wake_host_thread();
+    }
+
+    /// Replaces the rules that pause and mute the wallpapers of this process, from any thread.
+    pub fn set_pause_policy(policy: PausePolicy) {
+        *new_policy() = Some(policy);
+        Self::wake_host_thread();
+    }
+
+    fn wake_host_thread() {
         let thread = HOST_THREAD.load(Ordering::Acquire);
         if thread != 0 {
             // SAFETY: posts an empty message to a thread by its number; the worst case is that
@@ -610,11 +621,15 @@ impl DesktopHost {
         }
     }
 
-    fn manual_pause_pending(&self) -> bool {
-        MANUAL_PAUSE.load(Ordering::Acquire) != self.manual_pause
+    /// Whether the user paused, resumed or changed the rules since the last evaluation.
+    fn user_change_pending(&self) -> bool {
+        MANUAL_PAUSE.load(Ordering::Acquire) != self.manual_pause || new_policy().is_some()
     }
 
     fn refresh_pause_states(&mut self) {
+        if let Some(policy) = new_policy().take() {
+            self.config.pause_policy = policy;
+        }
         let mut ignored = HashSet::with_capacity(self.windows.len() + 2);
         ignored.insert(self.observer_hwnd.as_isize());
         for w in &self.windows {

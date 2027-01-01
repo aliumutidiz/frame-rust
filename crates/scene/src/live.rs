@@ -29,6 +29,8 @@ impl WallpaperSound {
 pub enum WorkerChange {
     Sound(WallpaperSound),
     Pause(bool),
+    /// The rules for pausing and silence changed in the saved settings.
+    Rules,
 }
 
 impl WorkerChange {
@@ -60,6 +62,10 @@ mod tests {
         quieter.send(&mut sent).unwrap();
         assert_eq!(sent, b"{\"sound\":{\"volume\":40,\"muted\":false}}\n");
         assert_eq!(WorkerChange::parse_line(&sent), Some(quieter));
+        sent.clear();
+        WorkerChange::Rules.send(&mut sent).unwrap();
+        assert_eq!(sent, b"\"rules\"\n");
+        assert_eq!(WorkerChange::parse_line(&sent), Some(WorkerChange::Rules));
         assert_eq!(WorkerChange::parse_line(b"{\"fps\":60}"), None);
         assert_eq!(WorkerChange::parse_line(b""), None);
     }

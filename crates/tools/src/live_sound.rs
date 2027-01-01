@@ -1,9 +1,10 @@
-//! Live worker changes. One stdin reader handles both sound and manual pause.
+//! Live worker changes. One stdin reader handles sound, the manual pause and the saved rules.
 
 use std::io::BufRead;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
-use frame_scene::{LIVE_CHANGES_FLAG, WallpaperSound, WorkerChange};
+use frame_desktop_host::{DesktopHost, FullscreenPauseScope};
+use frame_scene::{AppSettings, LIVE_CHANGES_FLAG, WallpaperSound, WorkerChange};
 
 use crate::has_flag;
 
@@ -16,7 +17,12 @@ impl LiveSound {
     pub(crate) fn start(flags: &[String]) -> Self {
         Self(has_flag(flags, LIVE_CHANGES_FLAG).then(|| {
             let (sender, changes) = channel();
-            std::thread::spawn(move || pass_on(std::io::stdin().lock(), &sender));
+            let never_pauses = has_flag(flags, "--no-pause") || has_flag(flags, "--synthetic");
+            std::thread::spawn(move || {
+                pass_on(std::io::stdin().lock(), &sender, || {
+                    follow_saved_rules(never_pauses);
+                });
+            });
             changes
         }))
     }
@@ -28,16 +34,32 @@ impl LiveSound {
 }
 
 /// Forward sound to the player and pause to the host, even for workers without sound.
-fn pass_on(lines: impl BufRead, sender: &Sender<WallpaperSound>) {
+fn pass_on(lines: impl BufRead, sender: &Sender<WallpaperSound>, follow_rules: impl Fn()) {
     for line in lines.split(b'\n').map_while(Result::ok) {
         match WorkerChange::parse_line(&line) {
             Some(WorkerChange::Sound(sound)) if sender.send(sound).is_err() => return,
-            Some(WorkerChange::Pause(paused)) => {
-                frame_desktop_host::DesktopHost::set_manual_pause(paused);
-            }
+            Some(WorkerChange::Pause(paused)) => DesktopHost::set_manual_pause(paused),
+            Some(WorkerChange::Rules) => follow_rules(),
             _ => {}
         }
     }
+}
+
+/// Reads the rules for pausing and silence as at the start. Without a readable file the old ones
+/// stay.
+fn follow_saved_rules(never_pauses: bool) {
+    let settings = match AppSettings::load_or_default(&AppSettings::default_path()) {
+        Ok(settings) => settings,
+        Err(err) => {
+            eprintln!("Rules warning: {err}");
+            return;
+        }
+    };
+    if !never_pauses {
+        let scope = FullscreenPauseScope::PerMonitor;
+        DesktopHost::set_pause_policy(crate::build_pause_policy(&settings, scope));
+    }
+    crate::sound_rules::follow(&settings);
 }
 
 #[cfg(test)]
@@ -50,9 +72,11 @@ mod tests {
         let live = LiveSound(Some(changes));
         assert_eq!(live.take(), None);
         let lines = b"{\"sound\":{\"volume\":80,\"muted\":false}}\n\
-                      something newer\n\xff\n\
+                      something newer\n\xff\n\"rules\"\n\
                       {\"sound\":{\"volume\":30,\"muted\":true}}\n";
-        pass_on(lines.as_slice(), &sender);
+        let rules = std::cell::Cell::new(0);
+        pass_on(lines.as_slice(), &sender, || rules.set(rules.get() + 1));
+        assert_eq!(rules.get(), 1);
         let latest = WallpaperSound {
             volume: 30,
             muted: true,
