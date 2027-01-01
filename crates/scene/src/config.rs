@@ -1179,15 +1179,31 @@ impl AppSettings {
         (eff_vol, eff_muted)
     }
 
-    /// Whether `other` differs in nothing but the master volume and mute.
+    /// Whether a wallpaper that runs with `before` can go on with these settings: the master
+    /// volume and mute reach it while it runs, and the others named here are for the app alone.
+    /// A setting that is not named starts it again.
     #[must_use]
-    pub fn same_but_for_sound(&self, other: &Self) -> bool {
-        let other = Self {
+    pub fn same_for_running_wallpapers(&self, before: &Self) -> bool {
+        let before = Self {
             master_volume: self.master_volume,
             muted: self.muted,
-            ..other.clone()
+            smooth_transition: self.smooth_transition,
+            global_hotkeys_enabled: self.global_hotkeys_enabled,
+            close_to_tray: self.close_to_tray,
+            hide_desktop_icons_minutes: self.hide_desktop_icons_minutes,
+            hide_taskbar_when_idle: self.hide_taskbar_when_idle,
+            start_with_windows: self.start_with_windows,
+            sync_windows_wallpaper: self.sync_windows_wallpaper,
+            sync_windows_lockscreen: self.sync_windows_lockscreen,
+            check_for_updates: self.check_for_updates,
+            playlist_interval_minutes: self.playlist_interval_minutes,
+            playlist_favorites_only: self.playlist_favorites_only,
+            playlist_shuffle: self.playlist_shuffle,
+            extra_library_dirs: self.extra_library_dirs.clone(),
+            steam_profile: self.steam_profile.clone(),
+            ..before.clone()
         };
-        *self == other
+        *self == before
     }
 
     /// Returns the saved per-wallpaper alignment & playback speed override (default
@@ -1753,17 +1769,42 @@ mod tests {
     }
 
     #[test]
-    fn only_volume_and_mute_reach_a_running_wallpaper() {
+    fn a_running_wallpaper_goes_on_unless_it_needs_the_change() {
         let before = AppSettings::default();
-        let mut after = AppSettings {
+        let after = AppSettings {
             master_volume: 10,
             muted: true,
+            smooth_transition: !before.smooth_transition,
+            global_hotkeys_enabled: !before.global_hotkeys_enabled,
+            close_to_tray: !before.close_to_tray,
+            hide_desktop_icons_minutes: 5,
+            hide_taskbar_when_idle: !before.hide_taskbar_when_idle,
+            start_with_windows: !before.start_with_windows,
+            sync_windows_wallpaper: !before.sync_windows_wallpaper,
+            sync_windows_lockscreen: !before.sync_windows_lockscreen,
+            check_for_updates: !before.check_for_updates,
+            playlist_interval_minutes: 30,
+            playlist_favorites_only: !before.playlist_favorites_only,
+            playlist_shuffle: !before.playlist_shuffle,
+            extra_library_dirs: vec![PathBuf::from("wallpapers")],
+            steam_profile: "https://steamcommunity.com/id/someone".into(),
             ..before.clone()
         };
-        assert!(after.same_but_for_sound(&before));
-        // Workers read the other sound settings when they start.
-        after.mute_on_other_audio = !before.mute_on_other_audio;
-        assert!(!after.same_but_for_sound(&before));
+        assert!(after.same_for_running_wallpapers(&before));
+
+        // Workers read these when they start.
+        let needed: [fn(&mut AppSettings); 5] = [
+            |s| s.target_fps += 1,
+            |s| s.pause_on_fullscreen = !s.pause_on_fullscreen,
+            |s| s.mute_on_other_audio = !s.mute_on_other_audio,
+            |s| s.language = "tr".into(),
+            |s| s.we_assets_override = Some(PathBuf::from("assets")),
+        ];
+        for (i, change) in needed.into_iter().enumerate() {
+            let mut after = after.clone();
+            change(&mut after);
+            assert!(!after.same_for_running_wallpapers(&before), "change {i}");
+        }
     }
 
     #[test]

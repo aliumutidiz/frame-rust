@@ -535,6 +535,7 @@ Needs two displays of the same aspect ratio.
 - [ ] Mute, apply another wallpaper, unmute: it starts again once, because it has not loaded its sound. After that it follows too.
 - [ ] Two displays, each with a wallpaper that has sound: only one is heard, also after mute and unmute.
 - [ ] Quit the app while a wallpaper plays: no `frame-tools.exe` is left.
+- [ ] In Settings switch **Minimize to system tray on close**, add a library folder and press **Save & Apply**: the change is there, the wallpaper does not start over and `frame-tools.exe` keeps its process ID. After a changed frame rate it starts again.
 
 ## Tray menu and pasting (#315, #350)
 

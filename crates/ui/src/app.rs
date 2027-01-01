@@ -3469,7 +3469,7 @@ impl UiApp {
                     }
                     self.supervisor
                         .apply_on_monitor(&new_mon, active, title, &self.settings)
-                } else if self.settings.same_but_for_sound(&before) {
+                } else if self.settings.same_for_running_wallpapers(&before) {
                     self.supervisor.update_sound(&self.settings)
                 } else {
                     self.supervisor.reload(&self.settings)
