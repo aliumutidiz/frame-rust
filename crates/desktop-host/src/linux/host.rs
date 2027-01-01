@@ -32,10 +32,11 @@ use super::system::SystemWatch;
 use super::wayland::{self, WaylandState};
 use super::window::WallpaperWindow;
 use super::{DesktopEmbedTarget, DesktopHierarchySnapshot, EmbeddingMode, NativeWindowHandle};
-use crate::pause::evaluate_pause_states_with_fullscreen;
+use crate::pause::{evaluate_pause_states_with_fullscreen, new_policy};
 use crate::{
     CursorSnapshot, DesktopHostConfig, DesktopHostError, HostFrameEvents, MonitorInfo,
-    MonitorTopologyDiff, PauseReason, Result, evaluate_app_rule_mute, evaluate_window_mute,
+    MonitorTopologyDiff, PausePolicy, PauseReason, Result, evaluate_app_rule_mute,
+    evaluate_window_mute,
 };
 
 /// How long startup (and window re-creation) waits for the first Wayland configure of each window.
@@ -220,8 +221,14 @@ impl DesktopHost {
         MANUAL_PAUSE.store(paused, Ordering::Relaxed);
     }
 
-    fn manual_pause_pending(&self) -> bool {
-        MANUAL_PAUSE.load(Ordering::Relaxed) != self.manual_pause
+    /// Replaces the rules that pause and mute the wallpapers of this process, from any thread.
+    pub fn set_pause_policy(policy: PausePolicy) {
+        *new_policy() = Some(policy);
+    }
+
+    /// Whether the user paused, resumed or changed the rules since the last evaluation.
+    fn user_change_pending(&self) -> bool {
+        MANUAL_PAUSE.load(Ordering::Relaxed) != self.manual_pause || new_policy().is_some()
     }
 
     /// Returns the last evaluated per-monitor pause states.
@@ -325,7 +332,7 @@ impl DesktopHost {
         }
         let deadline = Instant::now() + Duration::from_millis(u64::from(timeout_ms));
         loop {
-            if self.manual_pause_pending()
+            if self.user_change_pending()
                 || self.system.pending()
                 || self.backend.window_state_pending()
             {
@@ -444,7 +451,7 @@ impl DesktopHost {
         // the poll that resumes rendering.
         self.sanitize_pointer_input();
         if check_pause_now
-            || self.manual_pause_pending()
+            || self.user_change_pending()
             || signals_changed
             || !out.topology_diff.is_empty()
         {
@@ -654,6 +661,9 @@ impl DesktopHost {
 
     /// Re-evaluates the pause states and the app-rule mute from the cached signals.
     fn refresh_pause_states(&mut self) {
+        if let Some(policy) = new_policy().take() {
+            self.config.pause_policy = policy;
+        }
         let (shell, workspace_aware) = self.window_state();
         let policy = &self.config.pause_policy;
         let app = shell

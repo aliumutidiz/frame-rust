@@ -528,7 +528,7 @@ Needs two displays of the same aspect ratio.
 - [ ] In the Widgets tab the library and the desktop's picture show the glass too, also after another wallpaper is applied.
 - [ ] Two monitors with different wallpapers: glass shows the one it is on.
 
-## Volume and mute without a restart
+## Volume, mute and rules without a restart
 
 - [ ] A scene with music runs. Mute and unmute in the tray and with Ctrl+Alt+M, move the wallpaper's Volume, switch its Wallpaper Audio off and on, change the master volume in Settings and save: the sound follows at once, the scene does not start over, and `frame-tools.exe` keeps its process ID in Task Manager.
 - [ ] The same with a video, a YouTube video and a picture with added music. A web page only mutes.
@@ -536,6 +536,8 @@ Needs two displays of the same aspect ratio.
 - [ ] Two displays, each with a wallpaper that has sound: only one is heard, also after mute and unmute.
 - [ ] Quit the app while a wallpaper plays: no `frame-tools.exe` is left.
 - [ ] In Settings switch **Minimize to system tray on close**, add a library folder and press **Save & Apply**: the change is there, the wallpaper does not start over and `frame-tools.exe` keeps its process ID. After a changed frame rate it starts again.
+- [ ] Two displays, a window maximized on the second, all rules for pausing and muting off. Switch on **Pause on maximized window** and save: the second display stops within a second. Switch it off: it goes on from there. The same with **Pause while an app is in use**, **Mute on maximized window** and, while another program plays, **Mute when another app plays audio**. `frame-tools.exe` keeps its process ID.
+- [ ] Add an application rule that mutes, and one that pauses, and bring each program to the front: the rule works at once, also after it is removed, and the process ID stays. Change a rule while the wallpapers are paused by hand: they stay paused, and the rule holds after Play.
 
 ## Tray menu and pasting (#315, #350)
 

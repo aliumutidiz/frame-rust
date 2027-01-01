@@ -2716,8 +2716,8 @@ impl UiApp {
                 self.settings.app_rules = rules;
                 self.settings.sanitize();
                 let save_res = self.settings.save(&self.config_path);
-                let reload_res = self.supervisor.reload(&self.settings);
-                let toast = match (save_res, reload_res) {
+                let update_res = self.supervisor.update_sound_and_rules(&self.settings);
+                let toast = match (save_res, update_res) {
                     (Err(e), _) | (_, Err(e)) => Some(UiToast {
                         kind: "error".into(),
                         message: e,
@@ -3470,7 +3470,7 @@ impl UiApp {
                     self.supervisor
                         .apply_on_monitor(&new_mon, active, title, &self.settings)
                 } else if self.settings.same_for_running_wallpapers(&before) {
-                    self.supervisor.update_sound(&self.settings)
+                    self.supervisor.update_sound_and_rules(&self.settings)
                 } else {
                     self.supervisor.reload(&self.settings)
                 };

@@ -872,22 +872,6 @@ fn cmd_run_color(args: &[String]) -> Result<(), String> {
     Ok(())
 }
 
-/// Starts the "mute when another app plays audio" monitor, exempting apps the user gave a
-/// `Keep Running` rule.
-#[cfg(any(windows, target_os = "linux"))]
-pub(crate) fn start_other_audio_monitor() -> frame_audio::OtherAudioMonitor {
-    let settings =
-        frame_scene::AppSettings::load_or_default(&frame_scene::AppSettings::default_path())
-            .unwrap_or_default();
-    let exempt = settings
-        .app_rules
-        .into_iter()
-        .filter(|r| r.action == frame_scene::AppRuleAction::KeepRunning)
-        .map(|r| r.exe_name)
-        .collect();
-    frame_audio::OtherAudioMonitor::start_ignoring(exempt)
-}
-
 /// Monitors owed one frame even while paused: all of them at the start and after every monitor
 /// change, because a new or resized Wayland surface shows nothing (or a stale picture) until it
 /// is painted. Always empty on Windows, where the runners behave as before.

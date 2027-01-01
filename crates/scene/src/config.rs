@@ -1180,13 +1180,25 @@ impl AppSettings {
     }
 
     /// Whether a wallpaper that runs with `before` can go on with these settings: the master
-    /// volume and mute reach it while it runs, and the others named here are for the app alone.
-    /// A setting that is not named starts it again.
+    /// volume and mute and the rules for pausing and silence reach it while it runs, and the
+    /// others named here are for the app alone. A setting that is not named starts it again.
     #[must_use]
     pub fn same_for_running_wallpapers(&self, before: &Self) -> bool {
         let before = Self {
             master_volume: self.master_volume,
             muted: self.muted,
+            pause_on_fullscreen: self.pause_on_fullscreen,
+            pause_on_maximized: self.pause_on_maximized,
+            pause_on_focus: self.pause_on_focus,
+            pause_all_displays: self.pause_all_displays,
+            pause_on_battery_saver: self.pause_on_battery_saver,
+            pause_on_energy_saver: self.pause_on_energy_saver,
+            pause_on_battery: self.pause_on_battery,
+            mute_on_other_audio: self.mute_on_other_audio,
+            mute_on_fullscreen: self.mute_on_fullscreen,
+            mute_on_maximized: self.mute_on_maximized,
+            resume_audio_minutes: self.resume_audio_minutes,
+            app_rules: self.app_rules.clone(),
             smooth_transition: self.smooth_transition,
             global_hotkeys_enabled: self.global_hotkeys_enabled,
             close_to_tray: self.close_to_tray,
@@ -1774,6 +1786,21 @@ mod tests {
         let after = AppSettings {
             master_volume: 10,
             muted: true,
+            pause_on_fullscreen: !before.pause_on_fullscreen,
+            pause_on_maximized: !before.pause_on_maximized,
+            pause_on_focus: !before.pause_on_focus,
+            pause_all_displays: !before.pause_all_displays,
+            pause_on_battery_saver: !before.pause_on_battery_saver,
+            pause_on_energy_saver: !before.pause_on_energy_saver,
+            pause_on_battery: !before.pause_on_battery,
+            mute_on_other_audio: !before.mute_on_other_audio,
+            mute_on_fullscreen: !before.mute_on_fullscreen,
+            mute_on_maximized: !before.mute_on_maximized,
+            resume_audio_minutes: 5,
+            app_rules: vec![AppRule {
+                exe_name: "obs64.exe".into(),
+                action: AppRuleAction::KeepRunning,
+            }],
             smooth_transition: !before.smooth_transition,
             global_hotkeys_enabled: !before.global_hotkeys_enabled,
             close_to_tray: !before.close_to_tray,
@@ -1795,8 +1822,8 @@ mod tests {
         // Workers read these when they start.
         let needed: [fn(&mut AppSettings); 5] = [
             |s| s.target_fps += 1,
-            |s| s.pause_on_fullscreen = !s.pause_on_fullscreen,
-            |s| s.mute_on_other_audio = !s.mute_on_other_audio,
+            |s| s.pause_free_memory = !s.pause_free_memory,
+            |s| s.high_perf_gpu = !s.high_perf_gpu,
             |s| s.language = "tr".into(),
             |s| s.we_assets_override = Some(PathBuf::from("assets")),
         ];

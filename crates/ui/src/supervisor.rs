@@ -89,7 +89,7 @@ pub struct SupervisorStatus {
 
 type SharedTelemetry = Arc<Mutex<Option<StreamTelemetry>>>;
 
-// A worker that keeps its surface has stdin even when it started without loading any sound.
+// Every worker has stdin, also one that started without loading any sound.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WorkerAudio {
     Loaded,
@@ -1061,6 +1061,17 @@ impl WallpaperSupervisor {
         Ok(())
     }
 
+    /// Like [`Self::update_sound`], and the running workers also follow the rules for pausing and
+    /// silence, which they read from the saved settings.
+    pub fn update_sound_and_rules(&mut self, settings: &AppSettings) -> Result<(), String> {
+        // A retiring worker comes back if its replacement fails.
+        let running = self.workers.values_mut().filter_map(|s| s.child.as_mut());
+        for child in running.chain(self.retiring.iter_mut().map(|old| &mut old.child)) {
+            send(child, WorkerChange::Rules);
+        }
+        self.update_sound(settings)
+    }
+
     /// Asks the running video workers to play from the start. Those without a play limit, and
     /// other kinds of wallpaper, do not listen.
     #[cfg(windows)]
@@ -1964,7 +1975,6 @@ impl WallpaperSupervisor {
             WorkerAudio::Loaded
         };
         let audible = audio == WorkerAudio::Loaded;
-        let live_changes = audible || keep_surface_on_pause();
         let mut cmd = Command::new(&self.worker_exe);
         // Keep the title compatible with older Plasma plugins. Only the private
         // compositor interprets this app id as a request to fade in a replacement.
@@ -1992,10 +2002,8 @@ impl WallpaperSupervisor {
         if let Some(dir) = fade_from {
             cmd.arg("--fade-from").arg(dir);
         }
-        cmd.arg(if audible { "--unmute" } else { "--mute" });
-        if live_changes {
-            cmd.arg(LIVE_CHANGES_FLAG);
-        }
+        cmd.arg(if audible { "--unmute" } else { "--mute" })
+            .arg(LIVE_CHANGES_FLAG);
         if let Some(music) = settings.audio_override_for_path(wallpaper_path).music_path
             && music.is_file()
         {
@@ -2060,17 +2068,13 @@ impl WallpaperSupervisor {
                 .file_name()
                 .and_then(|n| n.to_str())
                 .is_some_and(|n| n.eq_ignore_ascii_case(frame_scene::STREAM_MANIFEST_FILE));
-        cmd.stdin(if live_changes {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(if is_stream {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stderr(stderr_stdio);
+        cmd.stdin(Stdio::piped())
+            .stdout(if is_stream {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stderr(stderr_stdio);
         #[cfg(windows)]
         cmd.creation_flags(CREATE_NO_WINDOW);
         #[cfg(target_os = "linux")]
@@ -2138,12 +2142,15 @@ pub(crate) fn connected_monitors() -> BTreeSet<String> {
 /// Tells a running worker how loud its wallpaper is to be. `false` if it cannot do that.
 fn send_sound(child: &mut Child, wallpaper_path: &Path, settings: &AppSettings) -> bool {
     let (volume, muted) = settings.effective_audio_for_path(wallpaper_path);
-    let change = WorkerChange::Sound(WallpaperSound { volume, muted });
-    match child.stdin.as_mut() {
-        Some(stdin) => change.send(stdin).is_ok(),
-        // It was started muted.
-        None => muted,
-    }
+    send(child, WorkerChange::Sound(WallpaperSound { volume, muted }))
+}
+
+/// `false` if the worker exited or is to be started again when the wallpapers resume.
+fn send(child: &mut Child, change: WorkerChange) -> bool {
+    child
+        .stdin
+        .as_mut()
+        .is_some_and(|stdin| change.send(stdin).is_ok())
 }
 
 fn take_slot_bytes(telemetry: &SharedTelemetry) -> u64 {
@@ -2521,22 +2528,17 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    fn told(child: &mut Child) -> Vec<(u8, bool)> {
+    fn told(child: &mut Child) -> Vec<WorkerChange> {
         drop(child.stdin.take());
         BufReader::new(child.stdout.take().expect("stdout"))
             .lines()
-            .map(
-                |line| match WorkerChange::parse_line(line.expect("line").as_bytes()) {
-                    Some(WorkerChange::Sound(sound)) => (sound.volume, sound.muted),
-                    _ => panic!("expected a sound change"),
-                },
-            )
+            .map(|line| WorkerChange::parse_line(line.expect("line").as_bytes()).expect("change"))
             .collect()
     }
 
     #[cfg(target_os = "linux")]
     #[test]
-    fn a_running_worker_is_told_its_volume_and_mute() {
+    fn a_running_worker_is_told_its_volume_mute_and_rules() {
         let mut sup = supervisor_mid_handoff(&["D1", "D2"]);
         let mut settings = AppSettings::default();
         for (key, audio) in [("D1", WorkerAudio::Loaded), ("D2", WorkerAudio::Duplicate)] {
@@ -2551,7 +2553,9 @@ mod tests {
         sup.update_sound(&settings).expect("volume");
         settings.muted = true;
         sup.update_sound(&settings).expect("mute");
+        sup.update_sound_and_rules(&settings).expect("rules");
 
+        let sound = |volume, muted| WorkerChange::Sound(WallpaperSound { volume, muted });
         let mut heard = |key: &str| {
             told(
                 sup.workers
@@ -2560,11 +2564,18 @@ mod tests {
                     .expect("child"),
             )
         };
-        assert_eq!(heard("D1"), [(30, false), (30, true)]);
+        let rules = WorkerChange::Rules;
+        assert_eq!(
+            heard("D1"),
+            [sound(30, false), sound(30, true), rules, sound(30, true)]
+        );
         // Another display plays its sound.
-        assert_eq!(heard("D2"), []);
+        assert_eq!(heard("D2"), [rules]);
         // Still heard until its replacement has painted.
-        assert_eq!(told(&mut sup.retiring[0].child), [(70, false), (70, true)]);
+        assert_eq!(
+            told(&mut sup.retiring[0].child),
+            [sound(70, false), sound(70, true), rules, sound(70, true)]
+        );
         sup.stop();
     }
 
@@ -2588,7 +2599,7 @@ mod tests {
             (child.id(), child.stdin.is_some())
         };
         let muted = worker(&sup);
-        assert_eq!(muted.1, keep_surface_on_pause());
+        assert!(muted.1, "it is told new rules");
         settings.master_volume = 20;
         sup.update_sound(&settings).expect("still muted");
         assert_eq!(worker(&sup), muted);

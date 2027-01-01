@@ -195,7 +195,7 @@ Use synthetic or locally owned interactive wallpapers for these manual checks.
 | Lock and unlock; suspend and resume | Pauses and comes back |
 | **Pause** and **Resume** in the app or the tray (KDE Plasma, and Hyprland or another layer-shell desktop); plug in a display while paused | The last picture stays, on the new display too, without sound; the wallpaper goes on from there |
 | Power saver on battery; pause on battery | Follows the settings |
-| Application rules | Pause, keep running, mute |
+| Application rules | Pause, keep running, mute; added and removed while the wallpaper runs |
 | Hybrid laptop, video wallpaper, VA-API driver installed | `hwdec` is `vaapi`; `nvidia-smi` does not list `frame-tools` |
 | Hybrid laptop without the VA-API driver | `hwdec` is `no`, one warning names the package; NVIDIA unused |
 | Hybrid laptop, scene or Live2D wallpaper, low power | `frame-tools` holds no `/dev/nvidia*` handle |
@@ -204,6 +204,7 @@ Use synthetic or locally owned interactive wallpapers for these manual checks.
 | Sound; same wallpaper on two displays; mute when another app plays | One sound source; no self-mute |
 | Mute in the tray and by shortcut; volume and switch of the wallpaper; master volume, **Mute all wallpaper audio** | The sound follows at once; the wallpaper does not start over |
 | **Minimize to system tray on close**, **Enable global shortcuts** or a library folder, then **Save & Apply** | The change is there; the wallpaper does not start over |
+| **Pause on maximized window**, **Pause while an app is in use**, **Mute on maximized window** or **Mute when another app plays audio** on and off, then **Save & Apply**, with such a window or sound there | It works within a second; the wallpaper does not start over |
 | Rotation with and without a playlist | Changes at the chosen interval |
 | A playlist and interval of its own on each display, **Next** on one, **Off (Manual)** | Each display follows its own; **Off** never changes |
 | Ctrl+Alt+P, M, N, B (GNOME 48+) | Confirmation from GNOME, then they work |
