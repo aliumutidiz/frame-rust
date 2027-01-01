@@ -436,6 +436,7 @@ settings, with a button to copy them. For `hyprland.lua`:
 hl.bind("CTRL + ALT + P", hl.dsp.global("io.github.frame_rust.Manager:toggle-pause"))
 hl.bind("CTRL + ALT + M", hl.dsp.global("io.github.frame_rust.Manager:toggle-mute"))
 hl.bind("CTRL + ALT + N", hl.dsp.global("io.github.frame_rust.Manager:next-wallpaper"))
+hl.bind("CTRL + ALT + B", hl.dsp.global("io.github.frame_rust.Manager:previous-wallpaper"))
 ```
 
 For `hyprland.conf`, which Hyprland 0.56 and older can use:
@@ -444,9 +445,10 @@ For `hyprland.conf`, which Hyprland 0.56 and older can use:
 bind = CTRL ALT, P, global, io.github.frame_rust.Manager:toggle-pause
 bind = CTRL ALT, M, global, io.github.frame_rust.Manager:toggle-mute
 bind = CTRL ALT, N, global, io.github.frame_rust.Manager:next-wallpaper
+bind = CTRL ALT, B, global, io.github.frame_rust.Manager:previous-wallpaper
 ```
 
-This needs `xdg-desktop-portal-hyprland`. `hyprctl globalshortcuts` lists the three while
+This needs `xdg-desktop-portal-hyprland`. `hyprctl globalshortcuts` lists the four while
 frame-rust runs.
 
 Inside the app window: **/** searches, **Space** pauses, **Esc** closes menus.

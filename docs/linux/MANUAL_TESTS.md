@@ -70,7 +70,7 @@ Verify the following on Hyprland with a real session when available.
 | Enable start at login, log out and back in | A single minimized manager restores saved wallpapers |
 | Lock and unlock; suspend and resume | Wallpaper follows the selected pause policies and resumes when allowed |
 | Enable global shortcuts and accept the portal request | The configured actions work; disabling shortcuts releases the session |
-| Copy the lines under the shortcuts in Settings into `hyprland.lua` or `hyprland.conf` | They are in the language of your settings, and the three keys work |
+| Copy the lines under the shortcuts in Settings into `hyprland.lua` or `hyprland.conf` | They are in the language of your settings, and the four keys work |
 | Decline the portal request and reopen the manager | Shortcuts remain disabled until explicitly enabled again |
 | Quit from a visible system tray | Manager and wallpaper workers exit cleanly |
 
