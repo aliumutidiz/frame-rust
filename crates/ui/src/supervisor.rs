@@ -303,11 +303,14 @@ impl WallpaperSupervisor {
         children.map(Child::id).collect()
     }
 
-    /// Handles of the processes that show wallpapers now, good for as long as those are kept.
+    /// IDs and handles of the processes that show wallpapers now, good for as long as those are
+    /// kept.
     #[cfg(windows)]
-    pub(crate) fn worker_handles(&self) -> Vec<HANDLE> {
+    pub(crate) fn worker_handles(&self) -> Vec<(u32, HANDLE)> {
         let children = self.workers.values().filter_map(|slot| slot.child.as_ref());
-        children.map(|c| HANDLE(c.as_raw_handle())).collect()
+        children
+            .map(|c| (c.id(), HANDLE(c.as_raw_handle())))
+            .collect()
     }
 
     /// Lets `child` end when the app does.

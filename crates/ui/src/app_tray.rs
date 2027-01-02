@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use frame_scene::normalize_wallpaper_key;
-use frame_widgets::win::gpu::ProcessGpu;
+use frame_widgets::win::gpu::{ProcessGpu, ProcessUse};
 
 use super::{UiApp, filled_playlists};
 use crate::i18n::tr_or;
@@ -36,8 +36,7 @@ struct Open {
     cpu: Option<f32>,
     memory: Option<f32>,
     graphics: ProcessGpu,
-    gpu: Option<f32>,
-    gpu_memory: Option<f32>,
+    gpu: ProcessUse,
 }
 
 /// App-side state of the panel.
@@ -95,10 +94,9 @@ impl UiApp {
         let (mut model, recents, playlists) = self.panel_model();
         model.memory = self.supervisor.worker_memory_mb();
         let memory = model.memory;
-        let workers = self.supervisor.worker_handles();
-        let graphics = ProcessGpu::new(&workers);
-        model.gpu_memory = graphics.memory_mb(&workers);
-        let gpu_memory = model.gpu_memory;
+        let mut graphics = ProcessGpu::new();
+        let gpu = graphics.sample(&self.supervisor.worker_handles());
+        model.gpu_memory = gpu.memory_mb;
         // One that is still open is closed first.
         self.tray_menu.open = None;
         let frame = self.running_frame();
@@ -117,8 +115,7 @@ impl UiApp {
                     cpu: None,
                     memory,
                     graphics,
-                    gpu: None,
-                    gpu_memory,
+                    gpu,
                 });
             }
             Err(err) => {
@@ -144,9 +141,7 @@ impl UiApp {
             .checked_sub(open.cpu_time)
             .map(|spent| spent.as_secs_f32() / passed.as_secs_f32() / cores as f32 * 100.0);
         open.memory = self.supervisor.worker_memory_mb();
-        let workers = self.supervisor.worker_handles();
-        open.gpu = open.graphics.sample(&workers);
-        open.gpu_memory = open.graphics.memory_mb(&workers);
+        open.gpu = open.graphics.sample(&self.supervisor.worker_handles());
         open.cpu_time = used;
         open.read_at = Instant::now();
         true
@@ -156,7 +151,7 @@ impl UiApp {
         let (mut model, recents, playlists) = self.panel_model();
         if let Some(open) = &mut self.tray_menu.open {
             (model.cpu, model.memory) = (open.cpu, open.memory);
-            (model.gpu, model.gpu_memory) = (open.gpu, open.gpu_memory);
+            (model.gpu, model.gpu_memory) = (open.gpu.load, open.gpu.memory_mb);
             (open.recents, open.playlists) = (recents, playlists);
             open.panel.update(model);
         }
