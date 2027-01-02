@@ -514,6 +514,7 @@ Needs two displays of the same aspect ratio.
 ## Pause rules, portable updates and returning displays (#293, #299, #304, #305, #307)
 
 - [ ] "Free GPU memory when paused" on, "Create wallpaper cache" off, a scene running: with a maximized window that lets the desktop show, or the pause rule below, the last picture stays and nothing turns black.
+- [ ] The same setting, a video on two displays, "Decode a video once for all displays" off: with a maximized window on both, the graphics memory of `frame-tools.exe` is down after about 3 seconds. Minimize them: the last frame stays until the video goes on, nothing turns black. With a window on one display only, both videos keep their memory.
 - [ ] "Pause while an app is in use": the wallpaper stops when a small window has the focus, also after a click on the taskbar, and goes on when the desktop is clicked. The app's own window does not stop it.
 - [ ] Two displays, "Pause all displays together": a maximized window on either stops both.
 - [ ] Two displays with a wallpaper each: unplug one and plug it in again; its wallpaper is back within a few seconds and the other never restarted.
