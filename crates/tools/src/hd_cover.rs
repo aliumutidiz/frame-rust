@@ -6,7 +6,8 @@
 //!
 //! - Stores cached covers under `%LOCALAPPDATA%\frame-rust\hd_covers\` with oldest-first eviction
 //!   capped at 150 images.
-//! - Negative lookups expire after 60 seconds so transient network failures do not stick.
+//! - Negative lookups expire after 20 minutes so transient failures do not stick while avoiding
+//!   repeated lookups on unmatchable tracks.
 //! - Uses bounded `curl.exe` timeouts and cooperative `AtomicBool` cancellation on track switch
 //!   or shutdown.
 
@@ -30,7 +31,7 @@ const MIN_IMAGE_BYTES: usize = 8 * 1024;
 const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
 const MIN_HD_SHORT_SIDE: u32 = 480;
 const MAX_DISK_CACHE_FILES: usize = 150;
-const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(60);
+const NEGATIVE_CACHE_TTL: Duration = Duration::from_secs(20 * 60);
 const CURL_TIMEOUT: Duration = Duration::from_secs(5);
 static TMP_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
@@ -314,16 +315,19 @@ fn build_itunes_query(req: &HdCoverRequest) -> Option<String> {
     if raw_title.is_empty() {
         return None;
     }
-    let clean_title = strip_noise_brackets(raw_title);
-    let base_title = if clean_title.is_empty() {
-        raw_title
-    } else {
-        clean_title.as_str()
-    };
-    // Titles like "Artist - Song (Lyrics)" already contain both artist and title.
-    if base_title.contains(" - ") {
-        return Some(base_title.to_string());
+    let mut segments = split_clean_segments(raw_title);
+    while segments.len() > 1 && is_noise_segment(&segments[0]) {
+        segments.remove(0);
     }
+    if segments.is_empty() {
+        return Some(raw_title.to_string());
+    }
+    // Titles like "Artist - Song | Official Music Video | Channel" already hold artist and title;
+    // keep only the first two clean segments so uploader channel names are not sent to Apple.
+    if segments.len() >= 2 {
+        return Some(format!("{} {}", segments[0], segments[1]));
+    }
+    let base_title = segments.remove(0);
     let clean_artist = sanitize_artist_field(req.artist.trim());
     if !clean_artist.is_empty()
         && !base_title
@@ -332,13 +336,110 @@ fn build_itunes_query(req: &HdCoverRequest) -> Option<String> {
     {
         Some(format!("{base_title} {clean_artist}"))
     } else {
-        Some(base_title.to_string())
+        Some(base_title)
     }
+}
+
+fn is_noise_segment(seg: &str) -> bool {
+    const TAGS: &[&str] = &[
+        "viral",
+        "clip",
+        "live",
+        "mv",
+        "pv",
+        "official",
+        "audio",
+        "video",
+        "lyric",
+        "lyrics",
+        "full",
+        "hd",
+        "4k",
+        "karaoke",
+        "short",
+        "shorts",
+        "teaser",
+        "fancam",
+        "perf",
+        "performance",
+    ];
+    let mut saw_token = false;
+    for tok in seg
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|t| !t.is_empty())
+    {
+        saw_token = true;
+        if !TAGS.contains(&tok) {
+            return false;
+        }
+    }
+    saw_token
+}
+
+fn split_clean_segments(raw: &str) -> Vec<String> {
+    let no_brackets = strip_noise_brackets(raw);
+    let source = if no_brackets.is_empty() {
+        raw
+    } else {
+        no_brackets.as_str()
+    };
+    let normalized = source
+        .replace(['|', '｜', '‖', 'ㅣ', '•', '·', '／'], " \x1f ")
+        .replace(" - ", " \x1f ")
+        .replace(" – ", " \x1f ")
+        .replace(" — ", " \x1f ")
+        .replace(" // ", " \x1f ");
+
+    let mut out = Vec::new();
+    for part in normalized.split('\x1f') {
+        let cleaned = strip_noise_phrases(part);
+        if !cleaned.is_empty() {
+            out.push(cleaned);
+        }
+    }
+    out
+}
+
+fn strip_noise_phrases(seg: &str) -> String {
+    let mut words: Vec<&str> = seg.split_whitespace().collect();
+    const PHRASES: &[&[&str]] = &[
+        &["official", "music", "video"],
+        &["official", "lyric", "video"],
+        &["official", "audio"],
+        &["official", "video"],
+        &["official", "mv"],
+        &["music", "video"],
+        &["lyric", "video"],
+        &["lyrics"],
+        &["m/v"],
+    ];
+    let mut changed = true;
+    while changed && !words.is_empty() {
+        changed = false;
+        for phrase in PHRASES {
+            if words.len() >= phrase.len() {
+                let start = words.len() - phrase.len();
+                // Compare word-by-word lowercased so byte-length changes (e.g. 'İ', 'K') never
+                // panic or corrupt slices of the original string.
+                if words[start..]
+                    .iter()
+                    .zip(phrase.iter())
+                    .all(|(w, pw)| w.to_lowercase() == *pw)
+                {
+                    words.truncate(start);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+    }
+    words.join(" ")
 }
 
 fn sanitize_artist_field(raw: &str) -> String {
     let mut end = raw.len();
-    for sep in [" - ", " | ", "•", "·", ","] {
+    for sep in [" - ", " – ", " — ", " | ", "|", "｜", "•", "·", ","] {
         if let Some(pos) = raw.find(sep) {
             end = end.min(pos);
         }
@@ -350,19 +451,67 @@ fn sanitize_artist_field(raw: &str) -> String {
                 || (tok.len() == 4 && tok.bytes().all(|b| b.is_ascii_digit()))
                 || (tok.bytes().filter(|b| *b == b'.').count() >= 2
                     && tok.bytes().all(|b| b.is_ascii_digit() || b == b'.'));
-            !is_date && !tok.starts_with('#')
+            !is_date && !tok.starts_with('#') && !tok.eq_ignore_ascii_case("official")
         })
         .collect::<Vec<_>>()
         .join(" ")
 }
 
+fn is_noise_lenticular_content(inner: &str) -> bool {
+    const NOISE_TOKENS: &[&str] = &[
+        "mv", "official", "lyrics", "audio", "full", "pv", "live", "hd", "4k", "playlist",
+        "karaoke", "short", "shorts",
+    ];
+    if inner.contains("歌詞") {
+        return true;
+    }
+    inner
+        .to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .any(|tok| NOISE_TOKENS.contains(&tok))
+}
+
 fn strip_noise_brackets(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut depth = 0u32;
-    for ch in raw.chars() {
+    let mut chars = raw.chars().peekable();
+    while let Some(ch) = chars.next() {
         match ch {
             '[' | '(' => depth = depth.saturating_add(1),
             ']' | ')' => depth = depth.saturating_sub(1),
+            // CJK corner quotes routinely carry the actual song/artist title.
+            '「' | '」' | '『' | '』' if depth == 0 => out.push(' '),
+            '【' if depth == 0 => {
+                let mut inner = String::new();
+                let mut nested = 1u32;
+                let mut closed = false;
+                for c in chars.by_ref() {
+                    if c == '【' {
+                        nested += 1;
+                        inner.push(c);
+                    } else if c == '】' {
+                        nested -= 1;
+                        if nested == 0 {
+                            closed = true;
+                            break;
+                        }
+                        inner.push(c);
+                    } else {
+                        inner.push(c);
+                    }
+                }
+                if !closed || !is_noise_lenticular_content(&inner) {
+                    out.push(' ');
+                    for c in inner.chars() {
+                        match c {
+                            '「' | '」' | '『' | '』' => out.push(' '),
+                            _ => out.push(c),
+                        }
+                    }
+                    out.push(' ');
+                }
+            }
+            '】' if depth == 0 => out.push(' '),
             _ if depth == 0 => out.push(ch),
             _ => {}
         }
@@ -468,12 +617,17 @@ fn score_candidate(
         "tutorial",
         "lyric video",
         "subtitles",
-        "cover",
     ];
     for term in PENALTY_TERMS {
         if cand_low.contains(term) && !req_low.contains(term) {
             score -= 0.65;
         }
+    }
+    // Match "cover" as a whole token so words like "discover"/"recovery"/"uncover" are unaffected.
+    let req_tokens = normalize_tokens(&req_low);
+    let cand_tokens = normalize_tokens(&cand_low);
+    if cand_tokens.contains("cover") && !req_tokens.contains("cover") {
+        score -= 0.65;
     }
 
     if req.duration_sec > 5.0 && cand_dur > 5.0 {
@@ -766,13 +920,66 @@ mod tests {
     fn builds_clean_itunes_queries() {
         assert_eq!(
             build_itunes_query(&req("M83 - Midnight City (Official)", "SomeChannel", 243.0)),
-            Some("M83 - Midnight City".to_string())
+            Some("M83 Midnight City".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req(
+                "Artist - Song | Official Music Video | Channel",
+                "Channel",
+                210.0
+            )),
+            Some("Artist Song".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("Artist - Song ／ Subtitle", "Channel", 210.0)),
+            Some("Artist Song".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("Superfly「花蔭」", "Superfly", 220.0)),
+            Some("Superfly 花蔭".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("【imase】NIGHT DANCER", "imase", 210.0)),
+            Some("imase NIGHT DANCER".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("【Official MV】YOASOBI「アイドル」", "", 213.0)),
+            Some("YOASOBI アイドル".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("VIRAL CLIP - Artist - Song", "Channel", 200.0)),
+            Some("Artist Song".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("Artist A × Artist B - Song", "Channel", 200.0)),
+            Some("Artist A × Artist B Song".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("İ official video", "", 180.0)),
+            Some("İ".to_string())
+        );
+        assert_eq!(
+            build_itunes_query(&req("aK official video", "", 180.0)),
+            Some("aK".to_string())
         );
         assert_eq!(
             build_itunes_query(&req("Midnight City", "M83 - 02/12/2023 #live", 243.0)),
             Some("Midnight City M83".to_string())
         );
         assert_eq!(build_itunes_query(&req("   ", "M83", 100.0)), None);
+    }
+
+    #[test]
+    fn cover_penalty_uses_whole_token_and_negative_cache_ttl_is_20_minutes() {
+        let r_discover = req("Discover", "Artist", 200.0);
+        assert!(score_candidate(&r_discover, "Discover", "Artist", "", 200.0) >= 0.85);
+        let r_recovery = req("Recovery", "Artist", 200.0);
+        assert!(score_candidate(&r_recovery, "Recovery", "Artist", "", 200.0) >= 0.85);
+        let r_uncover = req("Uncover", "Artist", 200.0);
+        assert!(score_candidate(&r_uncover, "Uncover", "Artist", "", 200.0) >= 0.85);
+        let r_song = req("Midnight City", "M83", 243.0);
+        assert!(score_candidate(&r_song, "Midnight City (Cover)", "M83", "", 243.0) < 0.85);
+        assert_eq!(NEGATIVE_CACHE_TTL, Duration::from_secs(20 * 60));
     }
 
     #[test]
