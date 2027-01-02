@@ -121,7 +121,7 @@ pub fn without_player_frame(image: DynamicImage, source_app_id: &str) -> Dynamic
     if !source_app_id.to_ascii_lowercase().contains("spotify")
         || (image.width(), image.height()) != (SIZE, SIZE)
     {
-        return image;
+        return strip_browser_letterbox(image, source_app_id);
     }
     let pixels = image.to_rgba8();
     let margin = *pixels.get_pixel(0, 0);
@@ -146,6 +146,66 @@ pub fn without_player_frame(image: DynamicImage, source_app_id: &str) -> Dynamic
     } else {
         image
     }
+}
+
+/// Crops symmetric black letterbox bars added by browsers around landscape video thumbnails so
+/// the artwork fills the Now Playing card without wasting area or amplifying blur.
+fn strip_browser_letterbox(image: DynamicImage, source_app_id: &str) -> DynamicImage {
+    let low = source_app_id.to_ascii_lowercase();
+    if !crate::media_types::is_browser_source_id(&low) && low != "browser" {
+        return image;
+    }
+    let (w, h) = (image.width(), image.height());
+    // Require landscape input so dark minimalist 1:1 album covers are never trimmed.
+    if w < 64 || h < 64 || w * 10 < h * 11 {
+        return image;
+    }
+    let rgba = image.to_rgba8();
+    let x_step = (w / 64).max(1) as usize;
+    let is_bar_row = |y: u32| {
+        (0..w)
+            .step_by(x_step)
+            .chain(std::iter::once(w - 1))
+            .all(|x| {
+                let p = rgba.get_pixel(x, y).0;
+                p[0] <= 14 && p[1] <= 14 && p[2] <= 14 && p[3] >= 240
+            })
+    };
+
+    let mut top = 0u32;
+    while top < h / 3 && is_bar_row(top) {
+        top += 1;
+    }
+    let mut bot = 0u32;
+    while bot < h / 3 && is_bar_row(h - 1 - bot) {
+        bot += 1;
+    }
+    let min_bar = h / 20;
+    let sym_tol = (h / 20).max(4);
+    let kept_h = h.saturating_sub(top + bot);
+    if top < min_bar || bot < min_bar || top.abs_diff(bot) > sym_tol || kept_h < (h * 4) / 10 {
+        return image;
+    }
+
+    // Avoid cropping solid-black images: require real interior brightness.
+    let inner_y_step = (kept_h / 16).max(1) as usize;
+    let inner_x_step = (w / 16).max(1) as usize;
+    let has_content = (top..top + kept_h)
+        .step_by(inner_y_step)
+        .chain(std::iter::once(top + kept_h - 1))
+        .any(|y| {
+            (0..w)
+                .step_by(inner_x_step)
+                .chain(std::iter::once(w - 1))
+                .any(|x| {
+                    let p = rgba.get_pixel(x, y).0;
+                    p[0].max(p[1]).max(p[2]) >= 28
+                })
+        });
+    if !has_content {
+        return image;
+    }
+    image.crop_imm(0, top, w, kept_h)
 }
 
 /// Returns `true` when `file` looks like a browser's own app icon emitted via SMTC before real
@@ -549,5 +609,54 @@ mod tests {
             }
         });
         assert!(!is_browser_app_icon_image(&edge_touching.into(), "chrome"));
+    }
+
+    #[test]
+    fn crops_symmetric_black_letterbox_only_on_landscape_browser_thumbnails() {
+        // 1:1 dark minimalist cover is NOT cropped.
+        let square_dark = image::RgbaImage::from_fn(200, 200, |x, y| {
+            if !(30..170).contains(&y) {
+                image::Rgba([0, 0, 0, 255])
+            } else {
+                image::Rgba([x as u8, 120, 180, 255])
+            }
+        });
+        let kept_square = without_player_frame(square_dark.into(), "Chrome");
+        assert_eq!((kept_square.width(), kept_square.height()), (200, 200));
+
+        // 16:9 letterboxed image IS cropped.
+        let letterboxed = image::RgbaImage::from_fn(320, 180, |x, y| {
+            if !(25..155).contains(&y) {
+                image::Rgba([0, 0, 0, 255])
+            } else {
+                image::Rgba([(x % 256) as u8, 120, 180, 255])
+            }
+        });
+        let cropped = without_player_frame(letterboxed.clone().into(), "Chrome");
+        assert_eq!((cropped.width(), cropped.height()), (320, 130));
+
+        // Non-browser sources remain untouched.
+        let untouched = without_player_frame(letterboxed.into(), "Spotify.exe");
+        assert_eq!((untouched.width(), untouched.height()), (320, 180));
+
+        // Pure-black images (square and landscape) are NOT cropped.
+        let black_sq = image::RgbaImage::from_pixel(128, 128, image::Rgba([0, 0, 0, 255]));
+        let kept_sq = without_player_frame(black_sq.into(), "Chrome");
+        assert_eq!((kept_sq.width(), kept_sq.height()), (128, 128));
+
+        let black_wide = image::RgbaImage::from_pixel(320, 180, image::Rgba([0, 0, 0, 255]));
+        let kept_wide = without_player_frame(black_wide.into(), "Chrome");
+        assert_eq!((kept_wide.width(), kept_wide.height()), (320, 180));
+
+        // Bright pixel at x=w-1 prevents false letterbox cropping.
+        let edge_bright = image::RgbaImage::from_fn(320, 180, |x, y| {
+            if x == 319 || (25..155).contains(&y) {
+                image::Rgba([180, 180, 180, 255])
+            } else {
+                image::Rgba([0, 0, 0, 255])
+            }
+        });
+        let kept_edge = without_player_frame(edge_bright.into(), "Chrome");
+        assert_eq!((kept_edge.width(), kept_edge.height()), (320, 180));
     }
 }
