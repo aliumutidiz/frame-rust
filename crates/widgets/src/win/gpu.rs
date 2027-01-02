@@ -305,7 +305,10 @@ mod tests {
 
     const SECOND: f64 = 1e7;
 
-    fn readings<const N: usize>(all: [(u32, &[Option<i64>], Option<u64>); N]) -> Readings {
+    /// Process ID, running times and memory.
+    type Row<'a> = (u32, &'a [Option<i64>], Option<u64>);
+
+    fn readings<const N: usize>(all: [Row<'_>; N]) -> Readings {
         all.into_iter()
             .map(|(id, ran, memory)| {
                 let ran = ran.to_vec();
