@@ -214,61 +214,95 @@ pub fn build_preload_shim_js_with_options(
     muted: false,
     targetFps: 30,
   }};
-  if (state.initialGeneralProps && Number(state.initialGeneralProps.fps) > 0) {{
-    state.targetFps = Number(state.initialGeneralProps.fps);
+  function updateTargetFps(value) {{
+    const fps = Number(value);
+    if (!Number.isFinite(fps) || fps <= 0) return;
+    const capped = Math.min(240, Math.max(1, fps));
+    if (state.targetFps === capped) return;
+    state.targetFps = capped;
+    if (state.retimeRaf) state.retimeRaf();
   }}
+  if (state.initialGeneralProps) updateTargetFps(state.initialGeneralProps.fps);
   if (state.initialGeneralProps && state.initialGeneralProps.__frameMuted === true) {{
     state.muted = true;
     __syncAudioContexts();
   }}
 
-  // Pace `requestAnimationFrame` to `targetFps` (using `setTimeout` between frames so Chromium's
-  // GPU compositor sleeps instead of waking DWM at 144-240 Hz) and suspend completely while paused.
+  // Deliver wallpaper callbacks only on native animation frames. Sleep between distant
+  // deadlines rather than asking the compositor for every refresh at low target rates.
   const origRAF = window.requestAnimationFrame ? window.requestAnimationFrame.bind(window) : null;
   const origCAF = window.cancelAnimationFrame ? window.cancelAnimationFrame.bind(window) : null;
   if (origRAF) {{
+    const rafQueue = new Map();
     let nextRafId = 1;
-    let rafQueue = new Map();
     let rafTimer = null;
+    let timerLead = 4;
     let rafHandle = null;
-    let lastFrameTs = 0;
+    let lastFrameTs = null;
+    let nextFrameTs = null;
+    let dispatching = false;
 
     function flushRafFrame(ts) {{
       rafHandle = null;
-      if (state.paused) return;
-      lastFrameTs = performance.now();
-      const batch = Array.from(rafQueue.entries());
-      rafQueue.clear();
-      for (let i = 0; i < batch.length; i++) {{
+      if (state.paused || rafQueue.size === 0) return;
+      // Native timestamps can be rounded. Compare to the scheduled deadline, not the
+      // last delivered vsync: e.g. 60 fps on 144 Hz must alternate 2 and 3 refreshes.
+      if (nextFrameTs !== null && ts + 1 < nextFrameTs) {{
+        scheduleRafPump();
+        return;
+      }}
+      const period = 1000 / state.targetFps;
+      if (nextFrameTs === null || ts - nextFrameTs >= period) {{
+        nextFrameTs = ts; // First frame or a missed period: don't catch up after a stall.
+      }}
+      nextFrameTs += period;
+      lastFrameTs = ts;
+
+      // New requests belong to the next frame. A callback can still cancel its sibling.
+      dispatching = true;
+      for (const id of Array.from(rafQueue.keys())) {{
+        if (state.paused) break;
+        const cb = rafQueue.get(id);
+        if (!cb) continue;
+        rafQueue.delete(id);
         try {{
-          batch[i][1](ts);
+          cb(ts);
         }} catch (err) {{
           console.error(err);
         }}
       }}
+      dispatching = false;
+      scheduleRafPump();
     }}
 
     function scheduleRafPump() {{
-      if (state.paused || rafQueue.size === 0 || rafTimer !== null || rafHandle !== null) {{
+      if (state.paused || dispatching || !rafQueue.size || rafTimer !== null || rafHandle !== null) {{
         return;
       }}
-      const fps = state.targetFps;
-      if (!fps || fps >= 120) {{
-        rafHandle = origRAF(flushRafFrame);
-        return;
-      }}
-      const intervalMs = 1000 / Math.max(10, fps);
-      const elapsed = performance.now() - lastFrameTs;
-      const waitMs = Math.max(0, intervalMs - elapsed);
-      if (waitMs <= 2) {{
-        rafHandle = origRAF(flushRafFrame);
-      }} else {{
+      const wakeAt = nextFrameTs === null ? 0 : nextFrameTs - timerLead;
+      const delay = Math.floor(wakeAt - performance.now());
+      if (delay >= 4) {{
         rafTimer = setTimeout(function() {{
           rafTimer = null;
-          if (!state.paused && rafQueue.size > 0 && rafHandle === null) {{
-            rafHandle = origRAF(flushRafFrame);
-          }}
-        }}, Math.floor(waitMs - 1));
+          // Coarse timers need a head start; shrink it again after an isolated stall
+          // so precise timers don't wake the compositor several refreshes early.
+          const oversleep = performance.now() - wakeAt;
+          timerLead = Math.min(16, Math.max(4, timerLead - 0.5, 4 + oversleep));
+          rafHandle = origRAF(flushRafFrame);
+        }}, delay);
+      }} else {{
+        rafHandle = origRAF(flushRafFrame);
+      }}
+    }}
+
+    function stopRafPump() {{
+      if (rafTimer !== null) {{
+        clearTimeout(rafTimer);
+        rafTimer = null;
+      }}
+      if (rafHandle !== null && origCAF) {{
+        origCAF(rafHandle);
+        rafHandle = null;
       }}
     }}
 
@@ -282,28 +316,18 @@ pub fn build_preload_shim_js_with_options(
 
     window.cancelAnimationFrame = function(id) {{
       rafQueue.delete(id);
-      if (rafQueue.size === 0) {{
-        if (rafTimer !== null) {{
-          clearTimeout(rafTimer);
-          rafTimer = null;
-        }}
-        if (rafHandle !== null && origCAF) {{
-          origCAF(rafHandle);
-          rafHandle = null;
-        }}
-      }}
+      if (!rafQueue.size) stopRafPump();
     }};
 
-    state.resumeRaf = scheduleRafPump;
     state.pauseRaf = function() {{
-      if (rafTimer !== null) {{
-        clearTimeout(rafTimer);
-        rafTimer = null;
-      }}
-      if (rafHandle !== null && origCAF) {{
-        origCAF(rafHandle);
-        rafHandle = null;
-      }}
+      stopRafPump();
+      lastFrameTs = nextFrameTs = null;
+    }};
+    state.resumeRaf = scheduleRafPump;
+    state.retimeRaf = function() {{
+      stopRafPump();
+      nextFrameTs = lastFrameTs === null ? null : lastFrameTs + 1000 / state.targetFps;
+      scheduleRafPump();
     }};
   }}
 
@@ -586,9 +610,7 @@ pub fn build_preload_shim_js_with_options(
     }},
     applyGeneralProperties: function(props) {{
       state.initialGeneralProps = Object.assign({{}}, state.initialGeneralProps, props);
-      if (props && Number(props.fps) > 0) {{
-        state.targetFps = Number(props.fps);
-      }}
+      if (props) updateTargetFps(props.fps);
       const l = window.wallpaperPropertyListener;
       if (l && typeof l.applyGeneralProperties === "function") {{
         l.applyGeneralProperties(props);
