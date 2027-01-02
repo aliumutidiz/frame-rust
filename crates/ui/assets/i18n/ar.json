@@ -461,7 +461,7 @@
   "settings.pauseFocus": "الإيقاف أثناء استخدام تطبيق",
   "settings.pauseFocusDesc": "تعمل فقط عندما يكون التركيز على سطح المكتب. التطبيق الذي له قاعدة «استمرار التشغيل» لا يوقفها.",
   "settings.pauseFreeMemory": "تحرير ذاكرة الرسوميات عند الإيقاف",
-  "settings.pauseFreeMemoryDesc": "تفريغ خامات المشهد بعد ثانيتين لتحصل الألعاب على كامل الذاكرة",
+  "settings.pauseFreeMemoryDesc": "تفريغ خامات المشهد أو مشغّل الفيديو بعد ثانيتين لتحصل الألعاب على كامل الذاكرة",
   "settings.pauseFullscreen": "الإيقاف عند تطبيق ملء الشاشة",
   "settings.pauseFullscreenDesc": "لكل شاشة",
   "settings.pauseMaximized": "الإيقاف عند تكبير نافذة",

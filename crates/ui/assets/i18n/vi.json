@@ -502,7 +502,7 @@
   "settings.pauseFocus": "Tạm dừng khi đang dùng một ứng dụng",
   "settings.pauseFocusDesc": "Chỉ phát khi màn hình desktop đang được chọn. Ứng dụng có quy tắc \"Giữ chạy tiếp\" sẽ không làm tạm dừng.",
   "settings.pauseFreeMemory": "Giải phóng bộ nhớ GPU khi tạm dừng",
-  "settings.pauseFreeMemoryDesc": "Giải phóng texture của cảnh và swapchain sau 2 giây để game có toàn bộ VRAM",
+  "settings.pauseFreeMemoryDesc": "Giải phóng texture của cảnh hoặc trình phát video sau 2 giây để game có toàn bộ VRAM",
   "settings.pauseFullscreen": "Tạm dừng khi ứng dụng toàn màn hình",
   "settings.pauseFullscreenDesc": "Theo từng màn hình",
   "settings.pauseMaximized": "Tạm dừng khi cửa sổ được phóng to hết cỡ",

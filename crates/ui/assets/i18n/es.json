@@ -538,7 +538,7 @@
   "settings.pauseFocus": "Pausar mientras se usa una aplicación",
   "settings.pauseFocusDesc": "Solo se reproduce con el foco en el escritorio. Una aplicación con la regla «Mantener en ejecución» no lo pausa.",
   "settings.pauseFreeMemory": "Liberar memoria de GPU al pausar",
-  "settings.pauseFreeMemoryDesc": "Descarga las texturas de la escena y la cadena de intercambio tras 2 s para liberar VRAM para los juegos",
+  "settings.pauseFreeMemoryDesc": "Descarga las texturas de la escena o el reproductor de vídeo tras 2 s para liberar VRAM para los juegos",
   "settings.pauseFullscreen": "Pausar con aplicaciones a pantalla completa",
   "settings.pauseFullscreenDesc": "Por pantalla",
   "settings.pauseMaximized": "Pausar con ventanas maximizadas",
