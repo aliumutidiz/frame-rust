@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use frame_scene::normalize_wallpaper_key;
+use frame_widgets::win::gpu::{ProcessGpu, ProcessUse};
 
 use super::{UiApp, filled_playlists};
 use crate::i18n::tr_or;
@@ -13,7 +14,7 @@ use crate::tray_panel::{PanelAction, PanelEntry, PanelModel, PanelWords, TrayPan
 /// Files that can be shown as a picture; previews may be videos too.
 const STILL_PREVIEWS: [&str; 6] = ["jpg", "jpeg", "png", "gif", "webp", "bmp"];
 
-/// How often the processor and memory use is read while the panel is open.
+/// How often the processor, graphics and memory use is read while the panel is open.
 const USAGE_EVERY: Duration = Duration::from_secs(1);
 
 /// Longest side of the picture taken of the running wallpaper, in pixels.
@@ -34,6 +35,8 @@ struct Open {
     cpu_time: Duration,
     cpu: Option<f32>,
     memory: Option<f32>,
+    graphics: ProcessGpu,
+    gpu: ProcessUse,
 }
 
 /// App-side state of the panel.
@@ -91,6 +94,9 @@ impl UiApp {
         let (mut model, recents, playlists) = self.panel_model();
         model.memory = self.supervisor.worker_memory_mb();
         let memory = model.memory;
+        let mut graphics = ProcessGpu::new();
+        let gpu = graphics.sample(&self.supervisor.worker_handles());
+        model.gpu_memory = gpu.memory_mb;
         // One that is still open is closed first.
         self.tray_menu.open = None;
         let frame = self.running_frame();
@@ -108,6 +114,8 @@ impl UiApp {
                     cpu_time: self.supervisor.worker_cpu_time(),
                     cpu: None,
                     memory,
+                    graphics,
+                    gpu,
                 });
             }
             Err(err) => {
@@ -117,7 +125,7 @@ impl UiApp {
         }
     }
 
-    /// Reads the processor and memory use when it is time to; returns whether it did.
+    /// Reads the processor, graphics and memory use when it is time to; returns whether it did.
     fn read_usage(&mut self) -> bool {
         let Some(open) = &mut self.tray_menu.open else {
             return false;
@@ -133,6 +141,7 @@ impl UiApp {
             .checked_sub(open.cpu_time)
             .map(|spent| spent.as_secs_f32() / passed.as_secs_f32() / cores as f32 * 100.0);
         open.memory = self.supervisor.worker_memory_mb();
+        open.gpu = open.graphics.sample(&self.supervisor.worker_handles());
         open.cpu_time = used;
         open.read_at = Instant::now();
         true
@@ -142,6 +151,7 @@ impl UiApp {
         let (mut model, recents, playlists) = self.panel_model();
         if let Some(open) = &mut self.tray_menu.open {
             (model.cpu, model.memory) = (open.cpu, open.memory);
+            (model.gpu, model.gpu_memory) = (open.gpu.load, open.gpu.memory_mb);
             (open.recents, open.playlists) = (recents, playlists);
             open.panel.update(model);
         }
@@ -243,6 +253,8 @@ impl UiApp {
                 .collect(),
             cpu: None,
             memory: None,
+            gpu: None,
+            gpu_memory: None,
         };
         let playlists = filled_playlists(&self.settings)
             .map(|p| p.id.clone())
