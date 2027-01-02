@@ -1517,6 +1517,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
                 &host,
                 &mut players,
                 changed,
+                saved_settings.pause_free_memory,
                 (&mpv_lib, &player_cfg, &media_path),
             );
             if rest.is_asleep() {

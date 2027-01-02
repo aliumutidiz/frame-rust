@@ -1,5 +1,6 @@
-//! A video that the user paused can stay paused for hours. After a while its last frame is left in
-//! the window and the player goes, with everything it holds; going on builds it again where it was.
+//! A video that the user paused can stay paused for hours, and a game wants the graphics memory of
+//! one that it paused. After a while its last frame is left in the window and the player goes, with
+//! everything it holds; going on builds it again where it was.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -13,6 +14,8 @@ use frame_video::{MpvLibrary, VideoPlayer, VideoPlayerConfig};
 
 /// How long the player waits, so that a short pause ends at once.
 const AFTER: Duration = Duration::from_secs(10);
+/// The same with "Free GPU memory when paused", as long as scenes wait.
+const AFTER_TO_FREE_MEMORY: Duration = Duration::from_secs(2);
 /// The picture goes at the latest this long after the player is back.
 const LONGEST_WAKE: Duration = Duration::from_secs(5);
 /// From the first frame being ready until it is on screen.
@@ -29,6 +32,23 @@ pub(crate) struct VideoRest {
     waking: Option<(Instant, Option<Instant>)>,
 }
 
+/// How long a pause has to last before the players go, or `None` if they stay: while a display
+/// plays, and in a pause that is not by the user unless `free_memory` asks for it.
+fn rest_after(
+    mut reasons: impl Iterator<Item = PauseReason> + Clone,
+    free_memory: bool,
+) -> Option<Duration> {
+    if reasons.clone().next().is_none() || !reasons.clone().all(PauseReason::is_paused) {
+        return None;
+    }
+    if free_memory {
+        return Some(AFTER_TO_FREE_MEMORY);
+    }
+    reasons
+        .all(|reason| reason == PauseReason::Manual)
+        .then_some(AFTER)
+}
+
 impl VideoRest {
     /// Whether the players are gone.
     pub(crate) const fn is_asleep(&self) -> bool {
@@ -40,20 +60,19 @@ impl VideoRest {
         self.waking.is_some()
     }
 
-    /// Puts the players away when a pause by the user has lasted, and brings them back. Call it on
-    /// every pass; `changed` says that the displays did.
+    /// Puts the players away when a pause has lasted, and brings them back. Call it on every pass;
+    /// `changed` says that the displays did, `free_memory` is "Free GPU memory when paused".
     pub(crate) fn tend(
         &mut self,
         host: &DesktopHost,
         players: &mut HashMap<String, VideoPlayer>,
         changed: bool,
+        free_memory: bool,
         (library, config, media): (&Arc<MpvLibrary>, &VideoPlayerConfig, &Path),
     ) {
-        let states = host.pause_states();
-        let by_hand =
-            !states.is_empty() && states.values().all(|reason| *reason == PauseReason::Manual);
+        let after = rest_after(host.pause_states().values().copied(), free_memory);
         if self.is_asleep() {
-            if !by_hand || changed {
+            if after.is_none() || changed {
                 self.wake(host, players, library, config, media);
             }
             return;
@@ -76,12 +95,12 @@ impl VideoRest {
             }
             return;
         }
-        if !by_hand {
+        let Some(after) = after else {
             (self.paused_since, self.refused) = (None, false);
             return;
-        }
+        };
         let since = *self.paused_since.get_or_insert_with(Instant::now);
-        if !self.refused && since.elapsed() >= AFTER && !players.is_empty() {
+        if !self.refused && since.elapsed() >= after && !players.is_empty() {
             self.refused = !self.sleep(host, players);
         }
     }
@@ -166,5 +185,33 @@ impl VideoRest {
         }
         self.waking = Some((Instant::now(), None));
         (self.paused_since, self.refused) = (None, false);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use frame_desktop_host::PauseReason::{Active, AppRulePause, Manual, MaximizedWindow};
+
+    use super::{AFTER, AFTER_TO_FREE_MEMORY, rest_after};
+
+    #[test]
+    fn only_a_pause_by_the_user_rests_without_the_setting() {
+        let after = |reasons: &[_]| rest_after(reasons.iter().copied(), false);
+        assert_eq!(after(&[Manual, Manual]), Some(AFTER));
+        assert_eq!(after(&[AppRulePause, AppRulePause]), None);
+        assert_eq!(after(&[Manual, MaximizedWindow]), None);
+    }
+
+    #[test]
+    fn the_setting_frees_memory_in_any_pause_of_every_display() {
+        let after = |reasons: &[_]| rest_after(reasons.iter().copied(), true);
+        assert_eq!(after(&[Manual]), Some(AFTER_TO_FREE_MEMORY));
+        assert_eq!(
+            after(&[AppRulePause, MaximizedWindow]),
+            Some(AFTER_TO_FREE_MEMORY)
+        );
+        // A display that still plays needs its player.
+        assert_eq!(after(&[MaximizedWindow, Active]), None);
+        assert_eq!(after(&[]), None);
     }
 }
