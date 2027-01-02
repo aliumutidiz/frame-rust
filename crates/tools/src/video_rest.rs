@@ -1,6 +1,6 @@
-//! A video that the user paused can stay paused for hours, and a game wants the graphics memory of
-//! one that it paused. After a while its last frame is left in the window and the player goes, with
-//! everything it holds; going on builds it again where it was.
+//! A video can stay paused for hours, by the user or behind a game that needs its graphics memory.
+//! After a while its last frame is left in the window and the player goes, with everything it
+//! holds; going on builds it again where it was.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -16,9 +16,15 @@ use frame_video::{MpvLibrary, VideoPlayer, VideoPlayerConfig};
 const AFTER: Duration = Duration::from_secs(10);
 /// The same with "Free GPU memory when paused", as long as scenes wait.
 const AFTER_TO_FREE_MEMORY: Duration = Duration::from_secs(2);
-/// How long a player that comes back may take before it is built again; the next one gets longer.
+/// When to try again if the players could not be put away: one had no position yet, or a display
+/// was changing its resolution. A last frame that is dark stays dark, and its player stays.
+const AGAIN: Duration = Duration::from_secs(60);
+/// How long a player that comes back may take before it is built again. It doubles with each try,
+/// up to `LONGEST_PATIENCE`.
 const LONGEST_WAKE: Duration = Duration::from_secs(5);
 const LONGEST_PATIENCE: Duration = Duration::from_secs(60);
+/// Pages that only loading used are given back this long after the players are back.
+const LOADED: Duration = Duration::from_secs(4);
 /// From the first frame being ready until it is on screen.
 const ON_SCREEN: Duration = Duration::from_millis(150);
 
@@ -28,14 +34,14 @@ type Source<'a> = (&'a Arc<MpvLibrary>, &'a VideoPlayerConfig, &'a Path);
 #[derive(Default)]
 pub(crate) struct VideoRest {
     paused_since: Option<Instant>,
-    /// How often it could not be done in this pause, and when to try again.
-    refusals: u32,
+    /// It could not be done in this pause, and is tried again then.
     try_at: Option<Instant>,
-    /// The last frame of each display, until its video shows again.
-    stills: HashMap<String, StillFrame>,
+    /// The last frame of each display and the window it is in, until its video shows again.
+    stills: HashMap<String, (isize, StillFrame)>,
     /// Where each display's video was, while its player is gone.
     positions: Option<HashMap<String, f64>>,
     waking: Option<Waking>,
+    trim_at: Option<Instant>,
 }
 
 struct Waking {
@@ -51,16 +57,6 @@ struct Waking {
 fn patience(tries: u32) -> Duration {
     let longer = LONGEST_WAKE * 2u32.pow(tries.min(4));
     longer.min(LONGEST_PATIENCE)
-}
-
-/// How long to wait after a pause in which the players could not be put away `refusals` times
-/// before. A dark frame or a display that changes its resolution is over by then.
-fn retry_after(refusals: u32) -> Duration {
-    Duration::from_secs(match refusals {
-        0 => 10,
-        1 => 30,
-        _ => 60,
-    })
 }
 
 /// How long a pause has to last before the players go, or `None` if they stay: while a display
@@ -113,47 +109,64 @@ impl VideoRest {
             }
             return;
         }
+        if self.trim_at.is_some_and(|at| Instant::now() >= at) {
+            self.trim_at = None;
+            frame_desktop_host::trim_process_working_set();
+        }
         if self.waking.is_some() {
-            self.finish_waking(host, players, after.is_some(), source);
+            self.finish_waking(host, players, changed, after.is_some(), source);
             return;
+        }
+        if after.is_none() || changed {
+            (self.paused_since, self.try_at) = (None, None);
         }
         let Some(after) = after else {
-            self.paused_since = None;
-            (self.refusals, self.try_at) = (0, None);
             return;
         };
-        if changed {
-            (self.refusals, self.try_at) = (0, None);
-        }
         let since = *self.paused_since.get_or_insert_with(Instant::now);
         let due = self.try_at.unwrap_or(since + after);
         if players.is_empty() || Instant::now() < due {
             return;
         }
         if let Err(why) = self.sleep(host, players) {
-            if self.refusals == 0 {
+            if self.try_at.is_none() {
                 eprintln!("The paused video keeps its player for now: {why}");
             }
-            self.try_at = Some(Instant::now() + retry_after(self.refusals));
-            self.refusals += 1;
+            self.try_at = Some(Instant::now() + AGAIN);
         }
     }
 
+    /// Puts the players away. Displays that were not back yet keep the last frame they have.
     fn sleep(
         &mut self,
         host: &DesktopHost,
         players: &mut HashMap<String, VideoPlayer>,
     ) -> Result<(), String> {
-        let mut positions = HashMap::new();
-        for (name, player) in players.iter() {
-            let Some(at) = player.position_secs() else {
+        let mut positions = self
+            .waking
+            .as_ref()
+            .map(|waking| waking.positions.clone())
+            .unwrap_or_default();
+        // A last frame went with its window if the display has a new one.
+        let uncovered: Vec<_> = host
+            .windows()
+            .iter()
+            .filter(|win| {
+                self.stills
+                    .get(&win.monitor().device_name)
+                    .is_none_or(|(window, _)| *window != win.hwnd_isize())
+            })
+            .collect();
+        for win in &uncovered {
+            let name = &win.monitor().device_name;
+            let Some(at) = players.get(name).and_then(VideoPlayer::position_secs) else {
                 return Err(format!("[{name}] it has no position yet"));
             };
             positions.insert(name.clone(), at);
         }
         let pictures = capture_wallpaper_windows(std::process::id());
         let mut stills = HashMap::new();
-        for win in host.windows() {
+        for win in uncovered {
             let name = &win.monitor().device_name;
             let bounds = win.monitor().bounds;
             let picture = pictures.iter().find(|p| {
@@ -176,10 +189,11 @@ impl VideoRest {
             };
             let still = StillFrame::show(win.hwnd_isize(), &picture)
                 .map_err(|err| format!("[{name}] could not keep its last frame: {err}"))?;
-            stills.insert(name.clone(), still);
+            stills.insert(name.clone(), (win.hwnd_isize(), still));
         }
-        self.stills = stills;
+        self.stills.extend(stills);
         self.positions = Some(positions);
+        (self.waking, self.trim_at) = (None, None);
         players.clear();
         eprintln!("Paused for a while: the player is put away, its last frame stays.");
         frame_desktop_host::trim_process_working_set();
@@ -200,8 +214,7 @@ impl VideoRest {
             positions,
             ready: HashMap::new(),
         });
-        self.paused_since = None;
-        (self.refusals, self.try_at) = (0, None);
+        (self.paused_since, self.try_at) = (None, None);
     }
 
     /// Takes the last frame off each display whose video shows again. A player that does not come
@@ -210,19 +223,21 @@ impl VideoRest {
         &mut self,
         host: &DesktopHost,
         players: &mut HashMap<String, VideoPlayer>,
+        changed: bool,
         paused: bool,
         source: Source<'_>,
     ) {
         let Some(waking) = self.waking.as_mut() else {
             return;
         };
+        if changed {
+            // The displays may have new windows, and new players that need their time.
+            waking.since = Instant::now();
+            waking.ready.clear();
+        }
         self.stills.retain(|name, _| {
             let Some(player) = players.get(name) else {
-                // The display may be gone.
-                return host
-                    .windows()
-                    .iter()
-                    .any(|win| win.monitor().device_name == *name);
+                return true;
             };
             if !player.is_video_ready() {
                 waking.ready.remove(name);
@@ -232,26 +247,30 @@ impl VideoRest {
                 .ready
                 .entry(name.clone())
                 .or_insert_with(Instant::now);
-            if at.elapsed() < ON_SCREEN {
-                return true;
-            }
-            let _ = player.start_loops_at_the_beginning();
-            false
+            at.elapsed() < ON_SCREEN
         });
         if self.stills.is_empty() {
+            for player in players.values() {
+                let _ = player.start_loops_at_the_beginning();
+            }
             self.waking = None;
+            self.trim_at = Some(Instant::now() + LOADED);
             return;
         }
         if waking.since.elapsed() < patience(waking.tries) {
             return;
         }
-        players.retain(|name, player| !self.stills.contains_key(name) || player.is_video_ready());
-        // A game that runs again needs the memory more; the next try is due when it ends.
-        if paused {
-            return;
+        if waking.tries == 0 {
+            eprintln!("The video did not come back in time, its last frame stays for now.");
         }
         waking.since = Instant::now();
         waking.tries += 1;
+        if paused {
+            // Whatever paused it needs the memory more. The next try is due when that ends.
+            let _ = self.sleep(host, players);
+            return;
+        }
+        players.retain(|name, player| !self.stills.contains_key(name) || player.is_video_ready());
         build_missing(host, players, &waking.positions, source);
     }
 }
@@ -290,14 +309,12 @@ fn build_missing(
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
-
     use frame_desktop_host::PauseReason::{
         self, Active, AppFocused, AppRulePause, BatterySaver, BorderlessFullscreen, EnergySaver,
         ExclusiveFullscreen, Manual, MaximizedWindow, OnBattery, SessionLocked,
     };
 
-    use super::{AFTER, AFTER_TO_FREE_MEMORY, patience, rest_after, retry_after};
+    use super::{AFTER, AFTER_TO_FREE_MEMORY, patience, rest_after};
 
     /// Every pause that is not by the user.
     const AUTOMATIC: [PauseReason; 9] = [
@@ -338,9 +355,8 @@ mod tests {
     }
 
     #[test]
-    fn tries_get_rarer_and_never_stop() {
-        let secs = |of: fn(u32) -> Duration| [0, 1, 2, 3, 4, u32::MAX].map(|n| of(n).as_secs());
-        assert_eq!(secs(patience), [5, 10, 20, 40, 60, 60]);
-        assert_eq!(secs(retry_after), [10, 30, 60, 60, 60, 60]);
+    fn each_try_gets_longer_up_to_a_minute() {
+        let secs = [0, 1, 2, 3, 4, u32::MAX].map(|tries| patience(tries).as_secs());
+        assert_eq!(secs, [5, 10, 20, 40, 60, 60]);
     }
 }
