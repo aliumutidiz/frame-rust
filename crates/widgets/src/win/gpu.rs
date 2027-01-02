@@ -5,12 +5,14 @@
 use std::time::Instant;
 
 use windows::Wdk::Graphics::Direct3D::{
-    D3DKMT_ADAPTERINFO, D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2, D3DKMT_QUERYSTATISTICS,
-    D3DKMT_QUERYSTATISTICS_0, D3DKMT_QUERYSTATISTICS_ADAPTER, D3DKMT_QUERYSTATISTICS_NODE,
+    D3DKMT_ADAPTERINFO, D3DKMT_CLOSEADAPTER, D3DKMT_ENUMADAPTERS2,
+    D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL, D3DKMT_QUERYSTATISTICS, D3DKMT_QUERYSTATISTICS_0,
+    D3DKMT_QUERYSTATISTICS_ADAPTER, D3DKMT_QUERYSTATISTICS_NODE,
+    D3DKMT_QUERYSTATISTICS_PROCESS_NODE, D3DKMT_QUERYSTATISTICS_PROCESS_SEGMENT_GROUP,
     D3DKMT_QUERYSTATISTICS_QUERY_NODE, D3DKMTCloseAdapter, D3DKMTEnumAdapters2,
     D3DKMTQueryStatistics,
 };
-use windows::Win32::Foundation::LUID;
+use windows::Win32::Foundation::{HANDLE, LUID};
 
 /// Engines read per adapter; real ones have a few dozen at most.
 const MAX_NODES: u32 = 64;
@@ -147,9 +149,137 @@ impl Default for Gpu {
     }
 }
 
+/// One engine, and how long some processes have kept it running, in 100 ns units.
+struct Engine {
+    adapter: LUID,
+    id: u32,
+    ran: Option<i64>,
+}
+
+/// Graphics load and memory of single processes, as Task Manager shows them for each.
+pub struct ProcessGpu {
+    engines: Vec<Engine>,
+    read: Instant,
+}
+
+fn process_running_time(adapter: LUID, id: u32, process: HANDLE) -> Option<i64> {
+    let mut statistics = query(adapter);
+    statistics.Type = D3DKMT_QUERYSTATISTICS_PROCESS_NODE;
+    statistics.hProcess = process;
+    statistics.Anonymous = D3DKMT_QUERYSTATISTICS_0 {
+        QueryProcessNode: D3DKMT_QUERYSTATISTICS_QUERY_NODE { NodeId: id },
+    };
+    // SAFETY: a filled-in query; on success the process node member of the result union is
+    // written. A handle that is no process makes the call fail.
+    unsafe {
+        if D3DKMTQueryStatistics(&statistics).is_err() {
+            return None;
+        }
+        Some(statistics.QueryResult.ProcessNodeInformation.RunningTime)
+    }
+}
+
+/// Bytes of the adapter's own memory that the process uses.
+fn process_memory(adapter: LUID, process: HANDLE) -> Option<u64> {
+    let mut statistics = query(adapter);
+    statistics.Type = D3DKMT_QUERYSTATISTICS_PROCESS_SEGMENT_GROUP;
+    statistics.hProcess = process;
+    statistics.Anonymous = D3DKMT_QUERYSTATISTICS_0 {
+        QueryProcessSegmentGroup: D3DKMT_MEMORY_SEGMENT_GROUP_LOCAL,
+    };
+    // SAFETY: a filled-in query; on success the process segment group member of the result union
+    // is written. A handle that is no process makes the call fail.
+    unsafe {
+        if D3DKMTQueryStatistics(&statistics).is_err() {
+            return None;
+        }
+        Some(statistics.QueryResult.ProcessSegmentGroupInformation.Usage)
+    }
+}
+
+impl ProcessGpu {
+    /// Starts to count for `processes`, whose handles must allow querying them.
+    #[must_use]
+    pub fn new(processes: &[HANDLE]) -> Self {
+        let engines = nodes()
+            .into_iter()
+            .map(|node| Engine {
+                adapter: node.adapter,
+                id: node.id,
+                ran: None,
+            })
+            .collect();
+        let mut gpu = Self {
+            engines,
+            read: Instant::now(),
+        };
+        let _ = gpu.sample(processes);
+        gpu
+    }
+
+    /// Load of the engine that `processes` keep busiest since the last call, 0 to 100. `None`
+    /// when there is nothing to compare with, as after one of them has ended.
+    pub fn sample(&mut self, processes: &[HANDLE]) -> Option<f32> {
+        let now = Instant::now();
+        // In 100 ns units, like the running times.
+        let span = ((now - self.read).as_secs_f64() * 1e7).max(1.0);
+        self.read = now;
+        let mut busiest: f64 = 0.0;
+        let mut known = !self.engines.is_empty() && !processes.is_empty();
+        for engine in &mut self.engines {
+            let times = processes
+                .iter()
+                .map(|process| process_running_time(engine.adapter, engine.id, *process));
+            let before = std::mem::replace(&mut engine.ran, times.sum());
+            match (before, engine.ran) {
+                (Some(before), Some(ran)) if ran >= before => {
+                    busiest = busiest.max((ran - before) as f64 / span);
+                }
+                _ => known = false,
+            }
+        }
+        known.then_some((busiest * 100.0).min(100.0) as f32)
+    }
+
+    /// Graphics memory that `processes` use now, in MiB.
+    #[must_use]
+    pub fn memory_mb(&self, processes: &[HANDLE]) -> Option<f32> {
+        if self.engines.is_empty() || processes.is_empty() {
+            return None;
+        }
+        let mut adapters: Vec<LUID> = self.engines.iter().map(|e| e.adapter).collect();
+        // The engines of an adapter stand together.
+        adapters.dedup();
+        let mut bytes = 0;
+        for adapter in adapters {
+            for process in processes {
+                bytes += process_memory(adapter, *process)?;
+            }
+        }
+        Some(bytes as f32 / (1024.0 * 1024.0))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_process_is_read_and_nothing_is_said_of_none() {
+        // SAFETY: a constant that stands for this process.
+        let own = [unsafe { windows::Win32::System::Threading::GetCurrentProcess() }];
+        let mut gpu = ProcessGpu::new(&own);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        let (load, memory) = (gpu.sample(&own), gpu.memory_mb(&own));
+        println!("{} engines: {load:?} %, {memory:?} MB", gpu.engines.len());
+        assert!(load.is_none_or(|l| (0.0..=100.0).contains(&l)));
+        assert!(memory.is_none_or(|m| m >= 0.0));
+
+        assert_eq!(gpu.sample(&[]), None);
+        assert_eq!(gpu.memory_mb(&[]), None);
+        // Nothing to compare with after a reading without processes.
+        assert_eq!(gpu.sample(&own), None);
+    }
 
     #[test]
     fn engines_are_listed_and_read() {
