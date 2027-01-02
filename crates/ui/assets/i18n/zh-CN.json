@@ -490,7 +490,7 @@
   "settings.pauseFocus": "使用应用时暂停",
   "settings.pauseFocusDesc": "仅当桌面处于焦点时播放。设为“保持运行”规则的应用不会使其暂停。",
   "settings.pauseFreeMemory": "暂停时释放显存",
-  "settings.pauseFreeMemoryDesc": "暂停 2 秒后卸载场景纹理与交换链，为游戏腾出全部显存",
+  "settings.pauseFreeMemoryDesc": "暂停 2 秒后卸载场景纹理或视频播放器，为游戏腾出全部显存",
   "settings.pauseFullscreen": "全屏应用时暂停",
   "settings.pauseFullscreenDesc": "按显示器生效",
   "settings.pauseMaximized": "窗口最大化时暂停",

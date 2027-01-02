@@ -621,7 +621,7 @@
   "settings.pauseFocus": "توقف موقت هنگام استفاده از یک برنامه",
   "settings.pauseFocusDesc": "فقط وقتی میز کار فعال است پخش می‌شود. برنامه‌ای که قانون «ادامه اجرا» دارد آن را متوقف نمی‌کند.",
   "settings.pauseFreeMemory": "آزادسازی حافظه GPU هنگام توقف موقت",
-  "settings.pauseFreeMemoryDesc": "خالی کردن بافت‌های صحنه و swapchain پس از 2 ثانیه تا بازی‌ها تمام حافظه گرافیکی (VRAM) را در اختیار داشته باشند",
+  "settings.pauseFreeMemoryDesc": "خالی کردن بافت‌های صحنه یا پخش‌کنندهٔ ویدیو پس از 2 ثانیه تا بازی‌ها تمام حافظه گرافیکی (VRAM) را در اختیار داشته باشند",
   "settings.pauseFullscreen": "توقف موقت هنگام اجرای برنامه تمام‌صفحه",
   "settings.pauseFullscreenDesc": "جداگانه برای هر نمایشگر",
   "settings.pauseMaximized": "توقف موقت هنگام بیشینه بودن پنجره",

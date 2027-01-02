@@ -645,7 +645,9 @@ pub struct AppSettings {
     /// Pause whenever running on laptop battery power (`ACLineStatus == 0`), even without Battery Saver.
     pub pause_on_battery: bool,
     /// Unload scene GPU resources (`wgpu` textures, render targets, swapchain) after 2s of pause
-    /// to return VRAM to idle for fullscreen games ("Stop (free memory)" mode, issue #27).
+    /// to return VRAM to idle for fullscreen games ("Stop (free memory)" mode, issue #27). On
+    /// Windows also the player of a video, unless `single_decode_clone` shares it between displays
+    /// or the video is set to stop by itself.
     #[serde(default)]
     pub pause_free_memory: bool,
     /// Keep the last picture of the wallpapers in use on disk as well, to show it while they load

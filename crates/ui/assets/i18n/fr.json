@@ -621,7 +621,7 @@
   "settings.pauseFocus": "Pause pendant l’utilisation d’une application",
   "settings.pauseFocusDesc": "Lecture uniquement quand le bureau est au premier plan. Une application avec la règle « Laisser en marche » ne provoque pas de pause.",
   "settings.pauseFreeMemory": "Libérer la mémoire du GPU en pause",
-  "settings.pauseFreeMemoryDesc": "Décharge les textures de la scène et la chaîne d’images après 2 s pour laisser toute la VRAM aux jeux",
+  "settings.pauseFreeMemoryDesc": "Décharge les textures de la scène ou le lecteur vidéo après 2 s pour laisser toute la VRAM aux jeux",
   "settings.pauseFullscreen": "Pause quand une application est en plein écran",
   "settings.pauseFullscreenDesc": "Par écran",
   "settings.pauseMaximized": "Pause quand une fenêtre est agrandie",

@@ -502,7 +502,7 @@
   "settings.pauseFocus": "Pausar enquanto usa um aplicativo",
   "settings.pauseFocusDesc": "Reproduz somente quando a área de trabalho está em foco. Um aplicativo com a regra “Continuar em execução” não o pausa.",
   "settings.pauseFreeMemory": "Liberar memória da GPU ao pausar",
-  "settings.pauseFreeMemoryDesc": "Descarrega as texturas da cena e libera a memória da GPU após 2 s para deixar mais recursos disponíveis para jogos.",
+  "settings.pauseFreeMemoryDesc": "Descarrega as texturas da cena ou o reprodutor de vídeo após 2 s para deixar mais memória da GPU disponível para jogos.",
   "settings.pauseFullscreen": "Pausar com aplicativos em tela cheia",
   "settings.pauseFullscreenDesc": "Por tela",
   "settings.pauseMaximized": "Pausa com janelas maximizadas",

@@ -485,7 +485,7 @@
   "settings.pauseFocus": "使用應用時暫停",
   "settings.pauseFocusDesc": "僅當桌面處於焦點時播放。設為“持續執行”規則的應用不會使其暫停。",
   "settings.pauseFreeMemory": "暫停時釋放視訊記憶體",
-  "settings.pauseFreeMemoryDesc": "暫停 2 秒後解除安裝場景紋理與交換鏈，為遊戲騰出全部視訊記憶體",
+  "settings.pauseFreeMemoryDesc": "暫停 2 秒後卸載場景紋理或影片播放器，為遊戲騰出全部視訊記憶體",
   "settings.pauseFullscreen": "全螢幕應用時暫停",
   "settings.pauseFullscreenDesc": "按螢幕生效",
   "settings.pauseMaximized": "視窗最大化時暫停",

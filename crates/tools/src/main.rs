@@ -1452,6 +1452,12 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
             break;
         }
 
+        #[cfg(windows)]
+        let pause_poll_interval = if rest.is_asleep() {
+            Duration::from_millis(u64::from(rest.poll_ms()))
+        } else {
+            pause_poll_interval
+        };
         let check_pause = last_pause_check.elapsed() >= pause_poll_interval;
         if check_pause {
             last_pause_check = Instant::now();
@@ -1517,6 +1523,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
                 &host,
                 &mut players,
                 changed,
+                saved_settings.pause_free_memory,
                 (&mpv_lib, &player_cfg, &media_path),
             );
             if rest.is_asleep() {
@@ -1734,7 +1741,7 @@ fn cmd_run_video(args: &[String]) -> Result<(), String> {
         // Video decoding/presentation runs on mpv's own GPU thread; host thread sleeps
         // cleanly in the OS kernel with ~0.0% CPU usage!
         #[cfg(windows)]
-        host.wait_for_events(if rest.is_waking() { 15 } else { 500 });
+        host.wait_for_events(rest.poll_ms());
         #[cfg(target_os = "linux")]
         host.wait_for_events(if first_frame.pending() { 20 } else { 500 });
     }

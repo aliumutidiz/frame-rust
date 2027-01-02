@@ -490,7 +490,7 @@
   "settings.pauseFocus": "Bir uygulama kullanılırken duraklat",
   "settings.pauseFocusDesc": "Yalnızca masaüstü öndeyken oynar. \"Çalışmaya Devam Et\" kuralı olan bir uygulama duraklatmaz.",
   "settings.pauseFreeMemory": "Duraklatıldığında VRAM'i serbest bırak",
-  "settings.pauseFreeMemoryDesc": "Oyunlara tüm video belleğini açmak için 2 saniye sonra sahne dokularını ve takas zincirini boşaltır",
+  "settings.pauseFreeMemoryDesc": "Oyunlara tüm video belleğini açmak için 2 saniye sonra sahne dokularını veya video oynatıcıyı boşaltır",
   "settings.pauseFullscreen": "Tam ekran uygulamalarda duraklat",
   "settings.pauseFullscreenDesc": "Ekran başına uygulanır",
   "settings.pauseMaximized": "Ekranı kaplayan pencerelerde duraklat",
