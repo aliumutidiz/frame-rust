@@ -539,7 +539,7 @@ Needs two displays of the same aspect ratio.
 ## Tray menu and pasting (#315, #350)
 
 - [ ] Right-click the tray icon at 100, 125 and 150 % scaling: the panel stands beside the taskbar, its picture is what the wallpaper shows, each button and page works, arrow keys, Enter and Esc too. It closes on a click elsewhere.
-- [ ] The panel's GPU and VRAM with a video wallpaper: close to the GPU column and to **Dedicated GPU memory** (Details page) of `frame-tools.exe` in Task Manager. Paused, GPU goes to 0.
+- [ ] The panel's GPU and VRAM with a video wallpaper on a graphics card of its own, also right after the app starts and with smooth transitions off: close to the GPU column and to **Dedicated GPU memory** (Details page) of `frame-tools.exe` in Task Manager. Paused, GPU goes to 0. A web wallpaper draws in `msedgewebview2.exe`, which is not part of it, as with CPU and RAM.
 - [ ] Copy a picture in a browser, press Ctrl+V in the window: it is in the library. The same from Import, Paste Image. In the search box Ctrl+V still pastes text.
 
 ## Lively wallpapers
