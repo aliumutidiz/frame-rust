@@ -165,6 +165,9 @@ pub(crate) struct PanelModel {
     /// Share of the processor in percent and memory in MB.
     pub cpu: Option<f32>,
     pub memory: Option<f32>,
+    /// The same of the graphics card.
+    pub gpu: Option<f32>,
+    pub gpu_memory: Option<f32>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -332,26 +335,19 @@ fn lay_out(model: &PanelModel, page: Page) -> (Vec<Item>, f32) {
             }
             if model.playing {
                 add(&mut items, &mut y, LINE_H, Look::Line, None);
-                let cpu = model
-                    .cpu
-                    .map_or_else(|| "–".to_string(), |v| format!("{v:.1} %"));
-                let memory = model
-                    .memory
-                    .map_or_else(|| "–".to_string(), |v| format!("{v:.0} MB"));
-                add(
-                    &mut items,
-                    &mut y,
-                    USAGE_H,
-                    Look::Usage("CPU".into(), cpu),
-                    None,
-                );
-                add(
-                    &mut items,
-                    &mut y,
-                    USAGE_H,
-                    Look::Usage("RAM".into(), memory),
-                    None,
-                );
+                let usage = |value: Option<f32>, digits: usize, unit: &str| match value {
+                    Some(v) => format!("{v:.digits$} {unit}"),
+                    None => "–".to_string(),
+                };
+                for (name, value) in [
+                    ("CPU", usage(model.cpu, 1, "%")),
+                    ("RAM", usage(model.memory, 0, "MB")),
+                    ("GPU", usage(model.gpu, 1, "%")),
+                    ("VRAM", usage(model.gpu_memory, 0, "MB")),
+                ] {
+                    let look = Look::Usage(name.into(), value);
+                    add(&mut items, &mut y, USAGE_H, look, None);
+                }
             }
             add(&mut items, &mut y, LINE_H, Look::Line, None);
             add(
@@ -1468,6 +1464,33 @@ mod tests {
         assert!(few.contains(&Does::Act(PanelAction::OpenApp)));
         assert!(few.contains(&Does::Act(PanelAction::Exit)));
         assert!(small < full);
+    }
+
+    #[test]
+    fn what_cannot_be_read_is_a_dash() {
+        let model = PanelModel {
+            cpu: Some(0.74),
+            memory: Some(107.4),
+            gpu_memory: Some(908.6),
+            ..model()
+        };
+        let (items, _) = lay_out(&model, Page::Main);
+        let usage: Vec<_> = items
+            .iter()
+            .filter_map(|i| match &i.look {
+                Look::Usage(name, value) => Some((name.as_str(), value.as_str())),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            usage,
+            [
+                ("CPU", "0.7 %"),
+                ("RAM", "107 MB"),
+                ("GPU", "–"),
+                ("VRAM", "909 MB"),
+            ]
+        );
     }
 
     #[test]
